@@ -452,11 +452,27 @@ def snap(**k):
 
 check(mode_events(snap(dropped=0), snap(dropped=1)) == ["v_figure_down"], "figure down")
 check(mode_events(snap(false_starts=0), snap(false_starts=1)) == ["v_false_start"], "false start")
-check(mode_events(snap(level=1), snap(level=2)) == ["v_level_up"], "ball level up")
+# NO LINE FOR A LEVEL, at his instruction 2026-12-16: "there is this annoying
+# sound message, I think it says 'level up' - I'm not sure why it plays and I'm
+# not sure what its purpose is". The criterion was simply `level went up`, so on
+# Escalating Ball it fired on EVERY ball broken -- a level there IS a hit -- and
+# announced a number the drill already prints on screen.
+#
+# These two checks used to REQUIRE the line. They now require its ABSENCE, over
+# the same two shapes, because a drill that climbs a level and a two-player sum
+# that climbs one are different code paths and dropping a line from one is the
+# half-fix this project keeps paying for (RULES E1).
+check(mode_events(snap(level=1), snap(level=2)) == [], "no line for a level")
 b0 = M(); b0.level = 1
 b1 = M(); b1.level = 2
-check(mode_events(snap(balls=[b0, b0]), snap(balls=[b0, b1])) == ["v_level_up"],
-      "bouncing-balls level up (sum over balls)")
+check(mode_events(snap(balls=[b0, b0]), snap(balls=[b0, b1])) == [],
+      "...nor for a level summed over several balls")
+# AND THE RECORDING STAYS DECLARED. An undeclared file in the sounds folder is
+# offered by the gunshot picker as an ordinary bang, so withdrawing the LINE
+# must not withdraw the DECLARATION.
+from lsa.audio.voice import PHRASES as _PH_LU, SPEC as _SP_LU
+check("v_level_up" in _PH_LU and "v_level_up" in _SP_LU,
+      "v_level_up is still declared, so its recording is never a gunshot")
 check(mode_events(snap(cleared_at=None), snap(cleared_at=3.0)) == ["v_round_done"], "round done")
 check(mode_events(snap(cleared_at=3.0), snap(cleared_at=3.0)) == [], "...once, not again")
 check(mode_events(snap(), snap()) == [] and mode_events({}, {}) == [],

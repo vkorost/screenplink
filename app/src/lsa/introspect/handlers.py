@@ -56,6 +56,10 @@ def routes_for(view) -> dict:
         ok, payload = view.drawn(query)
         return (200 if ok else 503), JSON, payload
 
+    def screen_png(query, body):
+        ok, payload, ctype = view.screen_png(query)
+        return (200 if ok else 503), ctype, payload
+
     def key(query, body):
         name = query.get("key") or query.get("name") or ""
         if not name and body:
@@ -112,6 +116,14 @@ def routes_for(view) -> dict:
                 "GET /shots?n=10": "the last N detections with per-frame evidence",
                 "GET /drawn": "what is painted, where, in screen AND camera "
                               "coordinates, with its red excess",
+                "GET /screen.png": "the app's own screen as a PNG, grabbed "
+                                   "from the target window at its native "
+                                   "size. A picture of what the shooter "
+                                   "sees, not of what the camera sees",
+                "GET /screen.png?width=1656": "scale to this width; omit for "
+                                              "the window's native size, "
+                                              "which is what a figure in the "
+                                              "user guide needs",
                 "POST /key?key=g": "one key to the target window, no focus stolen",
                 "POST /click?x=960&y=540": "one left click at those screen "
                                             "pixels, no focus stolen. A CLICK, "
@@ -135,6 +147,7 @@ def routes_for(view) -> dict:
         ("GET", "/score.npy"): score_npy,
         ("GET", "/shots"): shots,
         ("GET", "/drawn"): drawn,
+        ("GET", "/screen.png"): screen_png,
         ("POST", "/key"): key,
         ("POST", "/click"): click,
     }

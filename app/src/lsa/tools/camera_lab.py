@@ -69,7 +69,8 @@ if __package__ in (None, ""):                       # allow running the file dir
 
 from lsa.audio.bang import (CouplingTeacher, SOURCE_BANG, SOURCE_EFFECT,      # noqa: E402
                             fallback_mute_s, play_own_sound)
-from lsa.audio.mixer import DRY_SOUND, default_mixer                           # noqa: E402
+from lsa.audio.mixer import (DRY_SOUND, default_mixer,                      # noqa: E402
+                             refresh_device_table)
 from lsa.audio.voice import (MODE_LINES, VoiceAnnouncer, mode_events,         # noqa: E402
                              mode_snapshot)
 from lsa.camera import controls                                               # noqa: E402
@@ -105,7 +106,12 @@ from lsa.display.layers import (                                              # 
 from lsa.audio.listener import (OWN_UNPROTECTED, ClickListener,               # noqa: E402
                                 ShotCorroborator, default_listener,
                                 input_devices, pick_device)
-from lsa.selfcheck import MARGIN_READY, SelfCheck, Verdict, assess, camera_not_delivering                          # noqa: E402
+# KEPT ON ONE LINE, AND MARGIN_READY FIRST: `test_modes` asserts the literal
+# `from lsa.selfcheck import MARGIN_READY` appears here, to prove the app does
+# not keep a second copy of that bar. Wrapping it in parentheses broke that
+# check for a formatting preference.
+from lsa.selfcheck import MARGIN_READY, SelfCheck, Verdict, assess            # noqa: E402
+from lsa.selfcheck import camera_not_delivering, voice_line_for               # noqa: E402
 from lsa import exposure as expo                                              # noqa: E402
 from lsa import playarea                                                     # noqa: E402
 from lsa.calibrate.flash import FlashWindow                                   # noqa: E402
@@ -986,6 +992,16 @@ class CameraLab(QMainWindow):
         # rather than something read hopefully through getattr, which has
         # cost this project twice.
         self.trust_calibration = False
+        # Set from --no-camera. Declared here for the same reason as the line
+        # above: a flag read through `getattr` has cost this project twice.
+        #
+        # IT IS NOT "THE CAMERA FAILED". Nothing opens the camera, nothing
+        # measures, nothing judges, and the app says so in those words. The
+        # distinction matters more here than almost anywhere: this app blames
+        # the camera too readily already, and a healthy one was unplugged on
+        # its say-so once. A launch that chose to go without one must never
+        # read as a launch that lost one.
+        self.no_camera = False
         self._modetest_queue: list = []
         self._modetest_results: list = []
         self._modetest_mode = None
@@ -1106,6 +1122,10 @@ class CameraLab(QMainWindow):
         # can hand the app a mixer that cannot open a device. Without the
         # seam every test that constructs a CameraLab opened a real output
         # stream on the system default endpoint -- which is his monitor.
+        # One re-enumeration per outage, never a loop (RULES D10). Cleared
+        # the moment the output is healthy again, so a second outage later
+        # in the session still gets its one attempt.
+        self._audio_reenumerated = False
         self.mixer = self.audio_factory(sounds_dir=_assets.asset_dir("sounds"),
                                         master_gain=self.settings.volume,
                                         device_name=self.settings.sound_device)
@@ -1795,6 +1815,22 @@ class CameraLab(QMainWindow):
         for name in self.mixer.names():
             self.cmb_sound.addItem(name)
         self.cmb_sound.currentIndexChanged.connect(self._schedule_save)
+        # His saved choice when the list does not contain it, so a save does
+        # not overwrite it with whatever happens to be first. See `_load_ui`.
+        self._shot_sound_unmatched = ""
+        # A LASER PISTOL TRAINER MUST NOT DEFAULT TO A MACHINE GUN.
+        #
+        # `Mixer.names()` is sorted, and the sounds are named from their
+        # Pixabay ids, so "076415 light machine gun m249" sorts before
+        # "9mm pistol shoot short reverb" -- '0' before '9'. Index 0 is
+        # therefore the M249, and index 0 is what an unconfigured combo box
+        # shows. He reported this twice as "that annoying sound", and the
+        # reason it kept coming back is the pair of bugs below.
+        if self.cmb_sound.count():
+            for i in range(self.cmb_sound.count()):
+                if "pistol" in self.cmb_sound.itemText(i).lower():
+                    self.cmb_sound.setCurrentIndex(i)
+                    break
         b_test = QPushButton("Test")
         # NOT mixer.play(): that was a second path from the app to the room,
         # a real gunshot at session volume registered with nobody, which a
@@ -1895,10 +1931,23 @@ class CameraLab(QMainWindow):
         self.chk_safe_preview.setChecked(st.safe_preview)
         self.chk_sound.setChecked(st.sound)
         self.sld_volume.setValue(int(round(st.volume * 100)))
+        self._shot_sound_unmatched = ""
         if st.shot_sound:
             k = self.cmb_sound.findText(st.shot_sound)
             if k >= 0:
                 self.cmb_sound.setCurrentIndex(k)
+            else:
+                # SILENCE IS NOT SUCCESS (RULES C1). This branch did nothing
+                # at all: the box kept index 0 -- the M249 -- and the save
+                # below then wrote the M249 over his saved choice, so the
+                # setting could never recover by itself. Measured over four
+                # launches on 2026-12-14: one played the 9mm he had chosen
+                # and every later one reverted.
+                self._shot_sound_unmatched = st.shot_sound
+                self._log(f"the saved shot sound {st.shot_sound!r} is not in "
+                          f"the sound folder, so {self.cmb_sound.currentText()!r} "
+                          f"is being used instead. The saved name is KEPT, not "
+                          f"overwritten, in case the file comes back.")
         self.chk_autoconnect.setChecked(st.auto_connect)
         self.chk_autocal.setChecked(st.auto_calibrate)
 
@@ -1926,6 +1975,30 @@ class CameraLab(QMainWindow):
                 widget.setValue(int(st.detector[key]))
         if "max_elongation" in st.detector:
             self.sp_elong.setValue(float(st.detector["max_elongation"]))
+        # SCALE AND ROI MARGIN HAVE WIDGETS AND WERE NEVER RESTORED.
+        #
+        # `AppSettings.save` writes every DetectorParams field through
+        # `asdict`, so both have been in settings.local.json since the file
+        # existed -- and both were silently discarded on the way back in,
+        # because this block restores by hand and nobody added them. The
+        # widget default then won and was saved back over the saved value.
+        #
+        # Measured 2026-12-14: `scale: 0.5` was written to disk, the app was
+        # restarted, and `/settings` reported `scale` effective 1.0. An hour
+        # went into a performance comparison between two states that were
+        # the same state. A file that advertises a knob the app will not
+        # read is worse than one that does not mention it.
+        if "scale" in st.detector:
+            want = float(st.detector["scale"])
+            at = self.cmb_scale.findData(want)
+            if at >= 0:
+                self.cmb_scale.setCurrentIndex(at)
+            else:
+                self._log(f"saved detector scale {want} is not one of the "
+                          f"offered values, so it is ignored and the box "
+                          f"keeps {self.cmb_scale.currentData()}.")
+        if "roi_margin" in st.detector:
+            self.sp_roimargin.setValue(float(st.detector["roi_margin"]))
         if "bg_alpha" in st.detector:
             self.sp_alpha.setValue(float(st.detector["bg_alpha"]))
         if "use_background" in st.detector:
@@ -1981,7 +2054,11 @@ class CameraLab(QMainWindow):
         st.safe_preview = self.chk_safe_preview.isChecked()
         st.sound = self.chk_sound.isChecked()
         st.volume = self.sld_volume.value() / 100.0
-        st.shot_sound = self.cmb_sound.currentText()
+        # Keep a saved name the list did not contain, rather than replacing
+        # it with the fallback that was shown instead. A missing sound file
+        # is a reason to say so, never a reason to forget what he picked.
+        st.shot_sound = (self._shot_sound_unmatched
+                         or self.cmb_sound.currentText())
         st.listen_for_shots = self.chk_listen.isChecked()
         st.mic_name = self.cmb_mic.currentData() or ""
         st.auto_connect = self.chk_autoconnect.isChecked()
@@ -2019,6 +2096,21 @@ class CameraLab(QMainWindow):
 
     def _autostart(self) -> None:
         """Launch straight into a working state: connect, darken, calibrate."""
+        if self.no_camera:
+            # FIRST, AND IT HAS TO BE HERE. `__init__` queues this with a
+            # 250 ms timer, so it is already on the event loop before `main()`
+            # has read the command line; clearing `settings.auto_connect`
+            # there does not unschedule it.
+            #
+            # And it has to be ABOVE the "no usable camera found" branch
+            # below, which puts a problem splash on screen. A launch that
+            # chose to go without a camera must not present as a launch that
+            # could not find one.
+            self._log("--no-camera: skipping connect, setup and calibration. "
+                      "Nothing here is a verdict about your camera.")
+            if self.auto_target and self.target_window is None:
+                QTimer.singleShot(600, self._toggle_target_mode)
+            return
         if self.cmb_device.currentData() is None:
             self._log("no usable camera found - plug one in and press Rescan")
             self._splash_problem("No usable camera was found. "
@@ -2226,6 +2318,14 @@ class CameraLab(QMainWindow):
         self._disconnect() if self.capture is not None else self._connect()
 
     def _connect(self) -> None:
+        # THE ONE PLACE A CAMERA IS OPENED, so this is the one place the
+        # refusal belongs. Guarding the callers instead would be the half-fix
+        # this project keeps paying for: F5, auto-connect, the reconnect after
+        # a cycle and the mode scan all arrive here.
+        if self.no_camera:
+            self._log("--no-camera: not opening a camera. The app was asked "
+                      "to run without one; this is not a camera fault.")
+            return
         cfg = self._current_config()
         self._log(f"opening camera {cfg.index} on {cfg.backend} "
                   f"at {cfg.width}x{cfg.height} {cfg.fourcc or 'default'} @{cfg.fps:g}...")
@@ -4746,11 +4846,49 @@ class CameraLab(QMainWindow):
         # Today's generalisation to POSE_FACTS made this worse rather than
         # better: before it, only the sensitivity was carried; now the dot
         # radius goes with it. Found by an outside review.
-        self._prev_pose = {}
-        self.voice.say("v_camera_moved")
-        self._log("  the camera has moved, so the sensitivity and dot size "
-                  "measured at the old position are discarded with the "
-                  "mapping: they describe a view that no longer exists.")
+        # DID IT MOVE, OR DID THE MAPPING DRIFT? THOSE ARE DIFFERENT, AND
+        # ONLY ONE OF THEM JUSTIFIES THROWING HIS SENSITIVITY MAP AWAY.
+        #
+        # Everything above this line knows one thing: two markers missed
+        # their predicted spot by more than CHECK_TOLERANCE_PX. That is
+        # evidence the saved MAPPING no longer fits. It is not evidence
+        # about the camera, and announcing "Camera moved" on it is the
+        # fault this project keeps paying for -- a correct measurement with
+        # a wrong conclusion attached.
+        #
+        # Reported by him 2026-12-16, having watched it: "this time the
+        # camera did not move; looks like the app stopped being able to
+        # detect that camera did not move". He was right. His screen
+        # corners had shifted by a handful of pixels between two launches
+        # while the app announced a move, because the mapping saved by the
+        # previous launch was a poor one (2.4px held-out median) and a
+        # loose mapping mispredicts its own markers.
+        #
+        # `_camera_moved()` answers the camera question INDEPENDENTLY: it
+        # compares the flash outline found this launch against the quad the
+        # mapping implies, at a 60px bar, and a real nudge measures in the
+        # hundreds (194px and 512px in this log's history). A mapping that
+        # is merely at the limit of its own accuracy is nowhere near it.
+        #
+        # THE COST OF GETTING THIS WRONG IS NOT THE SENTENCE. `_prev_pose`
+        # holds the sensitivity learned from his real shots, which this
+        # project's own notes call the thing that makes a week-old folder
+        # better than a fresh one. Discarding it is right when the view
+        # changed and is pure loss when it did not.
+        really_moved = self._camera_moved()
+        if really_moved:
+            self._prev_pose = {}
+            self.voice.say("v_camera_moved")
+            self._log("  the camera has moved, so the sensitivity and dot "
+                      "size measured at the old position are discarded with "
+                      "the mapping: they describe a view that no longer "
+                      "exists.")
+        else:
+            self._log("  but the camera has NOT moved: the screen outline is "
+                      "where the saved mapping expects it. So this is the "
+                      "MAPPING drifting, not the camera. Remeasuring the "
+                      "mapping and KEEPING the sensitivity and dot size "
+                      "learned from real shots at this position.")
         self.mapping = None
         self._apply_preset("laser", with_exposure=True)
         QTimer.singleShot(400, self._calibrate_if_needed)
@@ -7776,12 +7914,73 @@ class CameraLab(QMainWindow):
     SOUND_TAIL_S = 0.25
 
     def _check_audio_alive(self) -> None:
-        """Reopen the gunshot output if its device went away."""
-        if self.mixer is None or not self.mixer.available:
+        """Reopen the gunshot output if its device went away.
+
+        TWO failures here, and the second hid behind the first until
+        2026-12-14, when he fired a magazine into silence on a 77" TV.
+
+        `Mixer.ensure_alive` reopens a dead STREAM. It cannot reopen a dead
+        DEVICE TABLE, and an HDMI handshake renumbers endpoints rather than
+        merely removing one, so every reopen asked for an index that no
+        longer existed. See `mixer.refresh_device_table`.
+
+        Worse, the guard in front of it made the failure permanent. A failed
+        reopen leaves `_stream` at None and `available` at False; this method
+        then returned at `not available` and `ensure_alive` returns "" for a
+        None stream, so after ONE failure nothing ever tried again. The
+        recovery path existed and was unreachable for the rest of the
+        session, which is why the log says "will NOT reopen" exactly once
+        and then nothing.
+
+        That is this project's own C1: a check that cannot act on the state
+        it finds is not protection. Health is the flag, never the early
+        return in front of it.
+        """
+        if self.mixer is None:
             return
-        note = self.mixer.ensure_alive()
-        if note:
-            self._log(note)
+        if self.mixer.available:
+            note = self.mixer.ensure_alive()
+            if note:
+                self._log(note)
+            if self.mixer.available:
+                self._audio_reenumerated = False
+                return
+        if self._audio_reenumerated:
+            return                      # one attempt per outage, not a loop
+        self._audio_reenumerated = True
+        self._reenumerate_audio()
+
+    def _reenumerate_audio(self) -> None:
+        """Rebuild PortAudio's device table, and both streams with it.
+
+        The microphone goes down and comes back up here too, deliberately:
+        the table is process-wide, so a refresh that left the input stream
+        alone would leave it pointing into a freed table. The shot
+        corroboration is worth more than the two hundred milliseconds this
+        costs, and a mic that silently stopped listening would be filed as
+        "he has stopped shooting".
+        """
+        self._log("  the sound output will not reopen. Re-enumerating this "
+                  "machine's audio devices -- an HDMI handshake renumbers "
+                  "them, and PortAudio caches the list at startup. The "
+                  "microphone restarts with it: the table is process-wide.")
+        listening = bool(self.listener is not None and self.listener.running)
+        if self.listener is not None:
+            self.listener.stop()
+        self.mixer.close()
+        err = refresh_device_table()
+        if err:
+            self._log("  " + err)
+            return
+        if self.mixer.start():
+            self._log(f"  sound output reopened on {self.mixer.output_name}")
+            self._audio_reenumerated = False
+        else:
+            self._log(f"  sound output still will not open: {self.mixer.error}")
+        if listening and self.listener is not None:
+            self._log("  microphone: "
+                      + ("listening again" if self.listener.start()
+                         else f"did NOT restart: {self.listener.error}"))
 
     def _check_room(self, why: str) -> None:
         """Ask what the room is doing now, at the exposure already set.
@@ -9184,7 +9383,43 @@ class CameraLab(QMainWindow):
             max_elongation=float(self.sp_elong.value()),
             roi_polygon=self._roi_polygon(),
             roi_margin=float(self.sp_roimargin.value()),
+            # THE SIX WITH NO WIDGET, taken from the settings file so that
+            # what it records is what the detector runs.
+            #
+            # These are persisted by `asdict` like every other field and
+            # have never been read back, because there is no control for
+            # them: the dataclass default won on every launch whatever the
+            # file said. Honouring them here costs nothing, makes the file
+            # truthful, and gives a knob that can be turned for a
+            # measurement without building a control for it first.
+            #
+            # The default comes from `DetectorParams` itself rather than
+            # being retyped, so the two cannot drift (RULES C17: prefer
+            # DERIVING the copy over remembering to update it).
+            **self._detector_settings_only(),
         )
+
+    #: Persisted detector fields with no control in this window. Read from
+    #: the settings file, defaulted from the dataclass. Kept as a tuple so
+    #: `test_rules` can check it against DetectorParams and fail when a
+    #: field is added without being either given a widget or listed here.
+    DETECTOR_SETTINGS_ONLY = (
+        "amp_area_per_gain", "oversize_min_peak", "oversize_core_frac",
+        "halo_ratio", "halo_radius_diag", "halo_core_frac",
+    )
+
+    def _detector_settings_only(self) -> dict:
+        """The persisted detector fields this window has no widget for."""
+        saved = self.settings.detector or {}
+        out: dict = {}
+        for key in self.DETECTOR_SETTINGS_ONLY:
+            if key in saved:
+                try:
+                    out[key] = float(saved[key])
+                except (TypeError, ValueError):
+                    self._log(f"saved detector {key}={saved[key]!r} is not a "
+                              f"number, so the built-in default stands.")
+        return out
 
     # Where a one-frame pulse has to sit to count as a shot. Two recorded
     # sessions at different exposures and noise floors put the boundary
@@ -9528,6 +9763,27 @@ class CameraLab(QMainWindow):
     # self test ~2 mm (3.3 -> 5.4 mm: READY became 'degraded'). A fresh calibration
     # took it straight back to 3.6 mm and READY.
     CHECK_TOLERANCE_PX = 2.5
+    # ...AS A FLOOR, NOT AS THE WHOLE BAR. A mapping cannot predict its own
+    # markers more accurately than it fits, and this one measured a fixed
+    # 2.5px against mappings whose held-out median was 0.8-1.1px. His
+    # mapping on 2026-12-16 measured a held-out median of 2.98px and a worst
+    # of 9.65px, so the check could essentially never pass: it recalibrated,
+    # produced another ~3px mapping, and failed again on the next launch.
+    # Every launch that evening paid about twenty-five seconds for it.
+    #
+    # Reported by him: "I did not move the camera but the app went to
+    # calibrating anyway; what is going on there?" and, earlier, "when the
+    # camera did not move I don't want to waste the time for calibration."
+    #
+    # So the bar is now the mapping's OWN measured accuracy, with the old
+    # constant as a floor. The factor is deliberately small: the question is
+    # "is this the same pose", and a real move measures 194px and 512px in
+    # this log's own history, which is tens of times any bar this can set.
+    CHECK_TOLERANCE_FACTOR = 1.5
+    # And a ceiling, so a hopeless mapping cannot make the check vacuous.
+    # A mapping this far out is not one to keep anyway, and the held-out
+    # judge withdraws it long before here.
+    CHECK_TOLERANCE_MAX_PX = 20.0
     CHECK_MARGIN = 0.08          # in from the screen edge, as the grid is
 
     def start_mapping_check(self, then=None) -> None:
@@ -10084,15 +10340,41 @@ class CameraLab(QMainWindow):
             offsets.append(math.hypot(got[0] - pred[0], got[1] - pred[1]))
         worst = max(offsets)
         mm = self._mm_per_camera_px() * worst
-        if worst <= self.CHECK_TOLERANCE_PX:
+        bar, why = self._check_bar()
+        if worst <= bar:
             return True, (f"the camera has not moved: both markers landed "
                           f"within {worst:.1f}px of where the saved mapping "
-                          f"predicts ({mm:.1f}mm). Keeping it -- no "
-                          f"recalibration needed.")
-        return False, (f"the camera HAS moved: a marker is {worst:.1f}px from "
-                       f"where the saved mapping predicts ({mm:.1f}mm on "
-                       f"screen), past the {self.CHECK_TOLERANCE_PX:.0f}px "
-                       f"bar. Remeasuring.")
+                          f"predicts ({mm:.1f}mm), inside the {bar:.1f}px bar "
+                          f"({why}). Keeping it -- no recalibration needed.")
+        return False, (f"the saved mapping no longer predicts its own "
+                       f"markers: one is {worst:.1f}px out ({mm:.1f}mm on "
+                       f"screen), past the {bar:.1f}px bar ({why}). "
+                       f"Remeasuring.")
+
+    def _check_bar(self) -> "tuple[float, str]":
+        """How far a marker may sit from its prediction, and WHY that far.
+
+        Derived from the mapping's own held-out error rather than fixed, so
+        the check asks "is this the same pose" instead of "is this mapping
+        better than the one this constant was measured against". See
+        `CHECK_TOLERANCE_FACTOR`.
+        """
+        held = getattr(self.mapping, "held_out", None) if self.mapping else None
+        # A MAPPING READ BACK FROM DISK CARRIES THIS AS A PLAIN DICT, and one
+        # measured in this session carries it as a `HeldOut`. Reading only the
+        # attribute made the adaptive bar silently inert on exactly the launch
+        # it exists for -- the one that loads a saved mapping. Caught by its
+        # own log line saying "no held-out error recorded" on a mapping whose
+        # file plainly records one.
+        median = (held.get("median_px") if isinstance(held, dict)
+                  else getattr(held, "median_px", None)) if held is not None else None
+        if not median or median <= 0:
+            return self.CHECK_TOLERANCE_PX, "no held-out error recorded"
+        bar = min(self.CHECK_TOLERANCE_MAX_PX,
+                  max(self.CHECK_TOLERANCE_PX,
+                      self.CHECK_TOLERANCE_FACTOR * float(median)))
+        return bar, (f"{self.CHECK_TOLERANCE_FACTOR:g}x this mapping's own "
+                     f"held-out median of {float(median):.1f}px")
 
     # -- measuring the exposure with the emulated shot ------------------------
     #
@@ -10818,10 +11100,51 @@ class CameraLab(QMainWindow):
         # blocked or a degraded start, is "not ready".
         # A dud camera is spoken as that, not as a generic "not ready": the
         # shooter hears WHY before his trigger finger moves.
-        self.voice.say("v_ready" if report.verdict is Verdict.READY
-                       else ("v_camera_bad" if camera_not_delivering(c)
-                             else "v_not_ready"),
-                       valid=lambda: self._last_report is report)
+        #
+        # BUT ONLY WHEN THE CAMERA ACTUALLY BLOCKED THE LAUNCH. This asked
+        # `camera_not_delivering` directly -- the RAW predicate, one faint
+        # probe dot -- while the findings it sits beside had already stopped
+        # treating one reading as a condemnation (v1.0.2: "once is DEGRADED
+        # and names the contradicting evidence, twice in a session is
+        # BLOCKED"). The verdict learned that; the voice did not.
+        #
+        # Measured 2026-12-14 22:32:10 on his bench: the board read "USABLE,
+        # with the reservations below" over a launch holding 12 of 12 test
+        # dots, a 0.57mm mapping and a 5.5x margin, and the speaker said
+        # "Camera failed. Do not shoot." He stopped and asked why. A spoken
+        # line that contradicts the screen is worse than no line, because
+        # the speaker is believed first and cannot be re-read.
+        #
+        # RULES E1 again, and the third place this same fix was needed: the
+        # finding, the exposure-sweep finding, and now the announcement.
+        camera_condemned = (report.verdict is Verdict.BLOCKED
+                            and camera_not_delivering(c))
+        # AND DEGRADED SAYS NOTHING AT ALL. Ruled 2026-12-16, on a launch
+        # whose board read "USABLE, with the reservations below" over 12 of
+        # 12 test dots, a 0.53mm mapping and an 8.0x margin, while the
+        # speaker said "Not ready. Check the screen.": "It is OK to briefly
+        # flash that message and then hide it; it is not OK to play sound
+        # 'Not ready' in this case."
+        #
+        # This is the SAME fault as the one the paragraph above fixed, one
+        # verdict along -- which is RULES E1 exactly, and the fourth place
+        # this correction has been needed. The rule, stated so it covers all
+        # three: THE SPOKEN LINE MAY NEVER BE GRAVER THAN THE SCREEN. A
+        # shooter downrange hears it once, cannot re-read it, and believes it
+        # over the board.
+        #
+        # Silence rather than a cheerful line, deliberately. "Ready. Start
+        # shooting." would drop the reservation, which is the mirror of the
+        # fault being fixed and would be a worse one: this verdict exists
+        # precisely because something disagreed. The board still carries the
+        # finding and stays on screen, so nothing is hidden -- it is just not
+        # announced as a failure. A dedicated recording for this case is his
+        # to make if he ever wants one; the other two `v_not_ready` callers
+        # (a sleeping display, a pattern calibration that found too few
+        # markers) are genuine not-ready states and keep the line.
+        line = voice_line_for(report.verdict, camera_condemned)
+        if line is not None:
+            self.voice.say(line, valid=lambda: self._last_report is report)
         # ONE MACHINE-READABLE LINE, as a deliberate contract.
         #
         # The repeatability gate has to judge a launch without a human
@@ -10961,7 +11284,11 @@ class CameraLab(QMainWindow):
         except OSError as exc:
             self._log(f"figure drills: the targets folder cannot be read: {exc}")
             return
-        self._log(f"figure drills (keys 7, 8, 9): {len(names) - len(bad)} of "
+        # THE KEYS ARE ASKED FOR, NOT TYPED. See `Mode.uses_figures`.
+        _fk = sorted(chr(k) for c_, k in arcade.registered()
+                     if k is not None and getattr(c_, "uses_figures", False))
+        self._log(f"figure drills (keys {', '.join(_fk) or 'none'}): "
+                  f"{len(names) - len(bad)} of "
                   f"{len(names)} figures in the random draw")
         for n, why in sorted(bad.items()):
             self._log(f"  EXCLUDED from every random draw: {n} -- {why}")
@@ -12464,8 +12791,35 @@ def main() -> int:
                  the camera has not moved, so it is a flag and never a
                  setting. Turns a seventy-second iteration into fifteen.
       --modetest  also walk every arcade mode after the verdict (slow)
+      --no-camera run with NO camera: nothing is opened, measured or judged,
+                  and no shot can be detected. For looking at the screens the
+                  app draws, and for capturing them. Overrides the self test
+                  and the pattern calibration, which photograph the screen.
+      --detector-process
+                  run the detector in a process of its own, so it stops
+                  taking turns with the GUI thread for the GIL. MEASURED
+                  2026-12-15: a drill animating costs the detector 4.2 ms of
+                  every frame against a still screen. OFF by default.
     """
     args = set(sys.argv[1:])
+
+    # THE DETECTOR IN ITS OWN PROCESS. Off unless asked for, and asked for
+    # on the COMMAND LINE rather than in a settings file (RULES D9): which
+    # process detects is exactly the kind of value that must not outlive the
+    # session it was chosen for.
+    #
+    # Set before the window is built, because `CaptureThread` reads the
+    # factory when it is constructed and the window constructs one.
+    if "--detector-process" in args:
+        # ABSOLUTE, like every other import in this file. `Play.cmd` and
+        # `run_camera_lab.bat` run this module AS A SCRIPT, where a relative
+        # import raises "attempted relative import with no known parent
+        # package" before the window exists -- and under `pythonw` that is
+        # invisible. Imported here rather than at the top so the ordinary
+        # launch does not pay for multiprocessing at all.
+        from lsa.detect.remote import RemoteDetector
+        CaptureThread.detector_factory = RemoteDetector
+
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
     # THE SPLASH GOES UP BEFORE THE WINDOW IS BUILT, and well before the
@@ -12535,6 +12889,35 @@ def main() -> int:
     # so itself.
     if win.auto_patcal:
         win.auto_target = True
+
+    # NO CAMERA AT ALL, and read this before the flags above rather than after.
+    #
+    # Asked for 2026-12-16, to capture the user guide's screenshots without a
+    # camera in the room: "a startup mode for the app that doesn't check for
+    # the camera and doesn't take the camera into consideration, and just
+    # launches the app."
+    #
+    # It is placed HERE, after `auto_selftest` and `auto_patcal` are decided,
+    # because it has to override both: every one of the startup measurements
+    # photographs the screen, so with no camera they do not fail, they are not
+    # applicable. A flag that implies another should say so itself, which is
+    # the reasoning already written above for --patcal.
+    if "--no-camera" in args:
+        win.no_camera = True
+        win.auto_selftest = False
+        win.auto_patcal = False
+        win.auto_record = False
+        win._log("--no-camera: starting with no camera. Nothing will be "
+                 "opened, measured or judged, and no verdict here is about "
+                 "your hardware. Shots cannot be detected in this mode.")
+        # HIS SAVED SETTINGS ARE NOT TOUCHED. An earlier version cleared
+        # `settings.auto_connect` here, which did not stop the already-queued
+        # `_autostart` anyway and risked persisting a preference he never
+        # changed. The refusals live in `_autostart` and `_connect`.
+        if win.auto_target and not win.settings.auto_connect:
+            # `_autostart` opens the target window when it runs. When
+            # auto-connect is off it never runs, and nothing else would.
+            QTimer.singleShot(600, win._toggle_target_mode)
     # ONE WINDOW FOR THE SHOOTER, not two.
     #
     # "This two-window launch doesn't make any sense for me. Do you need

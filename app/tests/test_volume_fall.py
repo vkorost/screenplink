@@ -140,7 +140,12 @@ for cls in (ImageTarget, PopUpFigure, AdvancingTarget):
     check(outs[0].sound is None and outs[1].sound is None and outs[2].sound in GRUNT_SOUNDS,
           f"{cls.name}: two ordinary hits, then the shot that drops a (default) figure asks for one of the six grunts",
           f"{[o.sound for o in outs]}")
-cir = modes.by_key(Qt.Key_6)()
+# BY NAME, not by digit. This fetched Qt.Key_6 and called it `cir`, but key
+# 6 was Pop-Up Target -- a figure drill -- not Clear The Board, and after
+# the 2026-12-15 renumbering it is Clay Pigeon. A check pinned to a digit
+# tests whatever happens to be on that digit (CLAUDE.md: a table keyed on
+# them lied for three days).
+cir = modes.by_name("circles")()
 cir.start(fh.context(now=0.0))
 check(cir.shot(modes.ShotEvent(1.0, 1.0, 1.0, 1), fh.context(now=1.0)).sound is None,
       "an ordinary mode never asks for it")

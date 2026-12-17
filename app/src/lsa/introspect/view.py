@@ -133,6 +133,12 @@ class LabView:
             "gain_map": self._gain_map(det),
             "mapping": self._mapping(),
             "screen": self._screen(),
+            # HOW EVENLY THE APP DRAWS. Its own side of the pipeline, which
+            # went unmeasured until 2026-12-16 while the camera's side had
+            # eleven fields. A moving target is advanced by elapsed time, so
+            # an uneven paint lands as an uneven step, and he sees it as a
+            # jittering outline on the FAST targets only.
+            "paint": self._paint(),
             "camera": self._camera(cap, det),
             "director": self._director(),
             "session": self._session(),
@@ -195,9 +201,26 @@ class LabView:
                     "note": "the camera is not open, so no detector is running"}
         p = det.params
         out = {"running": True, "effective": _params_dict(p)}
+        # WHICH DETECTOR, answered by the detector. "in-process" is the real
+        # one, "worker" is one running in a process of its own, "fallback" is
+        # a worker that failed and handed back. The A/B measurement the
+        # process split exists for is meaningless without this field: a
+        # worker that never started reports every other number identically.
+        # READ DIRECTLY, with no getattr default. `test_introspect` forbids a
+        # default in this package and is right to: a default turns a wrong
+        # name into a plausible answer, which is the one failure an
+        # instrument must not have. Both detectors carry these names --
+        # class attributes on `LaserDetector`, an instance attribute on
+        # `RemoteDetector`, which is why no default is needed.
+        out["kind"] = det.detector_kind
+        out["worker_alive"] = bool(det.worker_alive)
         out["last_frame"] = {
             "index": _num(det._frame_index),
             "process_ms": _num(det.last_process_ms),
+            # The detector's own time EXCLUDES the boundary: the frame copy,
+            # both semaphore handoffs and the unpack. Reported separately so
+            # a split cannot look free by being measured on the inside only.
+            "round_trip_ms": _num(det.last_round_trip_ms),
             "candidates": _num(det.last_candidates),
             "frame_peak": _num(det.last_frame_peak),
             "dim_peak": _num(det.last_dim_peak),
@@ -373,6 +396,16 @@ class LabView:
             "confirmed_by_the_two_marker_check": bool(lab._check_confirmed),
             "two_marker_check_attempted": bool(lab._check_tried),
         }
+
+    def _paint(self) -> dict:
+        """The target window's own paint pacing, or why there is none."""
+        win = self._lab.target_window
+        if win is None or not hasattr(win, "paint_pace"):
+            return {"available": False,
+                    "why": "no target window is open, so nothing is painting"}
+        pace = dict(win.paint_pace())
+        pace["available"] = True
+        return pace
 
     def _screen(self) -> dict:
         lab = self._lab
@@ -787,7 +820,9 @@ class LabView:
         snap = _snapshot(cap, det)
         if snap is None:
             return {"error": "no frame has been processed yet"}, None
-        frame, final, bg, recip, idx, consistent = snap
+        frame, final = snap.frame, snap.score
+        bg, recip = snap.bg, snap.recip
+        idx, consistent = snap.frame_index, snap.consistent
 
         p = det.params
         scale = p.scale if p.scale < 0.999 else 1.0
@@ -823,7 +858,14 @@ class LabView:
         # uses the latter so it agrees to the pixel.
         bg_before = None
         if p.use_background and bg is not None:
-            rate = float(p.bg_alpha) * (0.5 if det.last_candidates else 1.0)
+            # FROM THE SNAPSHOT, not from the detector. The rate is halved
+            # on a frame that held a detection, so this has to be THAT
+            # frame's count. Reading it off the detector afterwards was a
+            # read from outside the consistent set -- narrow in-process and
+            # wide with the detector in another process, and in both cases
+            # it would have made /score disagree with itself on exactly the
+            # frames that held a shot.
+            rate = float(p.bg_alpha) * (0.5 if snap.candidates else 1.0)
             if 0.0 < rate < 1.0:
                 bg_before = (bg - rate * blurred.astype(np.float32)) / (1.0 - rate)
             else:                                        # pragma: no cover
@@ -1354,6 +1396,70 @@ class LabView:
 
     # -- POST /key -------------------------------------------------------
 
+    def screen_png(self, query) -> tuple:
+        """THE APP'S OWN SCREEN, as a PNG. Returns `(ok, payload, content_type)`.
+
+        The same grab `/drawn` measures, returned as a picture instead of as
+        numbers, at the window's native size unless a width is asked for.
+        On any failure the payload is a plain dict and the server encodes it,
+        which is how every other handler here reports.
+
+        WHY THIS IS A READ. It takes pixels the app has already painted. It
+        sends no key, starts no routine, touches no camera control and changes
+        nothing the detector can see -- the window is not even raised, so it
+        cannot steal focus from somebody shooting.
+
+        WHY IT IS GRABBED AND NOT RE-RENDERED. `_grab`'s own note: a re-render
+        would differ wherever a layer sizes in absolute pixels, and those
+        differences would read as a fault. That applies twice over to a figure
+        in the user guide, where the whole point is that the reader sees what
+        the app draws.
+
+        It exists because the guide's screenshots could not be produced any
+        other way: an offscreen render had no font and drew every label as an
+        empty box, and photographing the panel needs the owner in the room.
+        """
+        lab = self._lab
+        win = lab.target_window
+        if win is None:
+            return False, {
+                "error": "there is no target window",
+                "detail": "nothing is being painted on the shooter's screen, "
+                          "so there is nothing to photograph. Start the app "
+                          "with --target.",
+                "target_window_ever_opened": bool(lab._target_ever_opened),
+            }, "application/json"
+        if self._bridge is None:
+            return False, {
+                "error": "no Qt bridge: cannot grab the screen",
+            }, "application/json"
+        # 0 means NATIVE: no resampling. A screenshot that has been scaled is
+        # not the picture the app drew, which is the one thing a figure in the
+        # guide has to be.
+        raw = query.get("width")
+        width = (0 if raw in (None, "", "0", "native")
+                 else max(120, min(4096, _int(raw, 0))))
+        try:
+            grabbed = self._bridge.run(lambda: _grab(win, width))
+        except Exception as exc:                         # noqa: BLE001
+            return False, {
+                "error": "could not grab the target screen",
+                "detail": repr(exc),
+                "note": "the Qt thread did not take the work inside its "
+                        "deadline. Nothing was changed and no key was sent.",
+            }, "application/json"
+        if grabbed is None:
+            return False, {
+                "error": "the target window had nothing to grab",
+            }, "application/json"
+        bgr, _full_w, _full_h = grabbed
+        ok, buf = cv2.imencode(".png", bgr)
+        if not ok:                                       # pragma: no cover
+            return False, {
+                "error": "the screen would not encode as PNG",
+            }, "application/json"
+        return True, buf.tobytes(), "image/png"
+
     def press_key(self, name: str) -> tuple:
         """One key to the target window, WITHOUT taking the keyboard off anyone.
 
@@ -1604,28 +1710,23 @@ def _npy(arr) -> "bytes | None":
 def _snapshot(cap, det):
     """One consistent read of the frame and everything derived from it.
 
-    `_last_frame`, `last_score`, `_bg` and `_recip` are assigned in one pass of
-    the capture loop. Reading them from another thread can straddle two passes,
-    which would make the arithmetic in /score not add up for a reason that has
-    nothing to do with the detector. So the frame index is read either side and
-    the answer SAYS whether they correspond, rather than hoping.
+    THE DETECTOR ANSWERS THIS, not the endpoint. `last_score`, `_bg` and
+    `_recip` are assigned in one pass of `process()`, so reading them from
+    another thread can straddle two passes and make the arithmetic in /score
+    fail to add up for a reason that has nothing to do with the detector.
+
+    This used to read the four attributes here and compare `_frame_index`
+    either side. That worked, and it could only ever be a RETRY: it cannot
+    make the read atomic, only notice that it was not. It moved into the
+    detector because the detector may now be in another process, where the
+    answer is genuinely atomic -- and because four separate fetches across a
+    process boundary would have passed the index check anyway, which is a
+    structural check staying green over incoherent data. That is the exact
+    shape of the reverted score-chain crop.
+
+    `consistent` still comes back and is still reported.
     """
-    for _attempt in (0, 1):
-        idx0 = int(det._frame_index)
-        frame = cap._last_frame
-        final = det.last_score
-        bg = det._bg
-        recip = det._recip
-        if frame is None or final is None:
-            return None
-        frame_c = np.array(frame, copy=True)
-        final_c = np.array(final, copy=True)
-        bg_c = None if bg is None else np.array(bg, copy=True)
-        recip_c = None if recip is None else np.array(recip, copy=True)
-        idx1 = int(det._frame_index)
-        if idx0 == idx1:
-            return frame_c, final_c, bg_c, recip_c, idx0, True
-    return frame_c, final_c, bg_c, recip_c, idx1, False
+    return det.snapshot(cap._last_frame)
 
 
 def _fit(arr, shape):
@@ -1751,8 +1852,14 @@ def _grab(win, width: int):
     if pm.isNull():
         return None
     full_w, full_h = pm.width(), pm.height()
-    img = (pm.toImage().scaledToWidth(int(width), _Qt.SmoothTransformation)
-           .convertToFormat(_QImage.Format_RGBA8888))
+    # width <= 0 means NATIVE: no scaling at all. `/drawn` always asks for a
+    # width because it is measuring ink and a smaller image measures the same
+    # proportions; a SCREENSHOT is a different job, and a resampled one is not
+    # the picture the app drew.
+    src = pm.toImage()
+    img = (src if int(width) <= 0
+           else src.scaledToWidth(int(width), _Qt.SmoothTransformation))
+    img = img.convertToFormat(_QImage.Format_RGBA8888)
     h, w = img.height(), img.width()
     if h <= 0 or w <= 0:
         return None

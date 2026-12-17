@@ -149,6 +149,17 @@ PICK_UNUSED_SOUND = "reserved/pick-unused"
 # which has no gunshot, plays it alone. 0.405 s long (measured).
 SELECT_SOUND = "reserved/select"
 
+# CLAY PIGEON'S OWN TWO, asked for 2026-12-16 with the files named: the trap
+# throwing and the bird breaking. They replace POP_SOUND, which Clay Pigeon
+# borrowed from the ball drills because it was there.
+#
+# RESERVED, like everything else here, and that is not housekeeping. An
+# unregistered sample is offered by the gunshot picker as an ordinary bang --
+# which is how a five-second cinematic boom was once drawn as one, and why
+# two samples added on 2026-10-20 had to be reserved in the same change.
+CLAY_BREAK_SOUND = "reserved/clay-break"
+CLAY_LAUNCH_SOUND = "reserved/clay-launch"
+
 
 @dataclass(eq=False)
 class _Voice:
@@ -549,7 +560,16 @@ class Mixer:
     RESERVED_FILES = {
         "lordsonny-cinematic-gun-163702": _CINEMATIC_SAMPLE,
         "universfield-bubble-pop-07-487896": _VANISH_SAMPLE,
+        # THE BALL BREAK, BACK TO WHAT IT WAS. He asked for glass-break-01 on
+        # 2026-12-16 and withdrew it the same evening after hearing it:
+        # "lets restore the prev sound of breaking ball that we had before I
+        # ask you to change the ball sound".
         "11325622-glass-breaking-sound-effect-240679": POP_SOUND,
+        # The one he tried and rejected. STILL REGISTERED, and that is the
+        # point: an unregistered file is offered by the gunshot picker as an
+        # ordinary bang. `creatorshome-sharp-pop-328170` has sat under
+        # `reserved/pop-unused` since October for exactly this reason.
+        "glass-break-01": "reserved/glass-break-unused",
         # Kept reserved though nothing plays it: unregistered it would
         # be offered as an ordinary gunshot by the picker.
         "creatorshome-sharp-pop-328170": "reserved/pop-unused",
@@ -568,6 +588,8 @@ class Mixer:
         # gunshot picker as an ordinary bang, which is how a five-second
         # cinematic boom was once drawn as one.
         "freesound_community-pick-92276": PICK_UNUSED_SOUND,
+        "target-break-01": CLAY_BREAK_SOUND,
+        "launch-01": CLAY_LAUNCH_SOUND,
     }
 
     def names(self) -> list[str]:
@@ -625,6 +647,48 @@ class Mixer:
         out *= self.master_gain
         np.clip(out, -1.0, 1.0, out=out)
         outdata[:, 0] = out
+
+
+def refresh_device_table() -> str:
+    """Make PortAudio enumerate this machine's audio devices again.
+
+    PROCESS-WIDE AND DESTRUCTIVE. Every PortAudio stream dies with the old
+    table -- the microphone's input stream as well as the gunshot output --
+    so only something that owns BOTH may call this, and it must restart both
+    afterwards. `CameraLab._check_audio_alive` is that owner.
+
+    WHY IT IS NEEDED, measured 2026-12-14 22:49:54 on a 77" TV:
+
+        sound output stopped (S95H [system default]) and will NOT reopen:
+        'A device ID has been used that is out of range for your system'
+
+    `ensure_alive` already existed for a vanishing endpoint, and its own
+    docstring names the cause correctly -- "a display sleeping or
+    renegotiating its link is the case here". But it reopens the STREAM
+    while PortAudio keeps the DEVICE TABLE it built at initialisation, and
+    `sd.default.device` resolves against that table. When an HDMI handshake
+    RENUMBERS the endpoints rather than merely removing one, every reopen
+    asks for an index that no longer exists, for the rest of the session.
+
+    So the one failure this guard was written for is the one it could not
+    repair: he fired a magazine into silence, which `audible` below already
+    calls the worst way for a feedback channel to fail, because the shooter
+    reads it as the app not detecting his shots. It had detected all of
+    them -- 200 of 213 trigger pulls that session, his best ever.
+
+    The same HDMI handshake threw the display's DPI to 300% a few minutes
+    earlier, which is how the cause was found. One event, two symptoms.
+
+    Returns "" on success, or a line to log on failure.
+    """
+    if sd is None:
+        return "no audio backend, so there is no device table to refresh"
+    try:
+        sd._terminate()
+        sd._initialize()
+    except Exception as exc:                      # pragma: no cover - host call
+        return f"could not re-enumerate the audio devices: {exc!r}"
+    return ""
 
 
 def _resample_linear(mono: np.ndarray, src_sr: int, dst_sr: int) -> np.ndarray:

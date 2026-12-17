@@ -315,6 +315,39 @@ class Mode(Layer):
     # and is recognised by name in the same two places.
     is_screen = False
 
+    # DOES THIS DRILL DRAW FROM `targets/`, the figure catalogue?
+    #
+    # Declared so the launch log can NAME the keys instead of carrying them in
+    # a string. It said "figure drills (keys 7, 8, 9)" and was wrong twice
+    # over: it included Animated Target, which draws from `animations/` and
+    # not from the catalogue at all, and it missed Pop-Up Target, which was on
+    # key 6 until 2026-12-15. A sentence listing digits is the table this
+    # project has already watched lie for three days.
+    uses_figures = False
+
+    # RETIRED: still registered, no longer offered.
+    #
+    # Added 2026-12-15 for Static Target, when Clay Pigeon took its key. His
+    # reasoning: Static Target and Moving Target are the same figures standing
+    # still and walking, and one of them is enough.
+    #
+    # WHY NOT JUST DELETE IT, the way shoot/no-shoot was retired in October.
+    # Because `image_target.py` is 372 lines of its own behaviour and NINE
+    # mutation faults in `tests/mutate_figures.py` point at it -- ring scoring,
+    # withheld holes, the round reset, what the flash shows. Dropping the
+    # import would leave those faults applying to a module nothing loads, so
+    # they would come back uncaught and the figure drills would quietly lose
+    # the coverage. Deleting a drill is cheap; deleting its evidence is not.
+    #
+    # WHY NOT `is_screen = True`, which the menu already filters on. Because a
+    # drill is not a screen, and that flag also decides whether two players are
+    # offered and whether the magazine counts. Borrowing a flag for its side
+    # effect is how a table comes to mean two things.
+    #
+    # A retired drill keeps its tests, loses its key, and is skipped by the
+    # menu and by the keyboard legend (which lists only keyed modes already).
+    retired = False
+
     # DOES THIS DRILL HAVE A SPEED THE SHOOTER MAY CHANGE?
     #
     # Asked for 2026-11-07: "I'd like to control the speed of moving balls ...
@@ -700,9 +733,52 @@ class Mode(Layer):
 
     # The longest a hit test may rewind a moving target. A shot needs two
     # camera frames to confirm (his pulses measure 31-50 ms) plus delivery,
-    # so the honest age is 40-80 ms; a quarter second is the ceiling so a
-    # stale or wrong timestamp cannot teleport the test.
-    MAX_REWIND_S = 0.25
+    # so the observable age is 40-80 ms; the ceiling exists so a stale or
+    # wrong timestamp cannot teleport the test.
+    #
+    # 0.40 SINCE 2026-12-16, RAISED FROM 0.25, AND IT WAS CLAMPING REAL DATA.
+    #
+    # The unobservable half -- `shot_pipeline_lag_s` -- was measured at 196ms
+    # on his television that evening, FROM PIXELS: a recorded session, the
+    # bird located in each camera frame by differencing, and the laser dot
+    # compared with it in that same frame. Nine shots had the dot inside the
+    # bird and the app scored every one a miss. See `settings.PIPELINE_LAG_MAX`
+    # for the full measurement.
+    #
+    # 196ms of lag plus a 50-70ms observable age is 250-266ms, so a quarter
+    # second was cutting the correction off at exactly the point it started
+    # to matter. `test_modes` caught the collision the moment the lag ceiling
+    # moved: the two clamps must not fight, and PIPELINE_LAG_MAX (0.30) now
+    # sits below this.
+    #
+    # IT IS STILL A CEILING, and it still does the job it was written for: a
+    # timestamp wrong by a second cannot rewind a target through its whole
+    # flight. A desktop monitor will never come near 0.40; a television with
+    # its own processing chain does.
+    MAX_REWIND_S = 0.40
+
+    def begin_now(self, ctx: RenderContext) -> None:
+        """Bring whatever this drill starts EMPTY with onto the screen now.
+
+        A no-op for a drill that already has a target when it starts, which
+        is most of them.
+
+        FOR THE DEVELOPMENT WALK-THROUGH (`--modetest`) AND THE CHECK BEHIND
+        IT. That walk-through must be able to aim at every drill, and a drill
+        that deliberately waits before its first target -- Pop-Up, Advancing,
+        and Clay Pigeon since 2026-12-16 -- has nothing to aim at for a
+        moment. A dev tool reporting "no target" for a drill that has one is
+        how a wrong cause gets believed.
+
+        IT IS DECLARED HERE RATHER THAN LISTED IN THE CHECK. `test_ui_smoke`
+        used to reach into Pop-Up and Advancing BY NAME and set their private
+        timers. Clay Pigeon's two-second opening throw, asked for on
+        2026-12-16, made it a third, and a third name in that chain is the
+        half-fix this project keeps paying for (RULES E2): the next drill
+        that opens empty would have failed the check instead of being
+        covered. The check asks the drill now.
+        """
+        return None
 
     @classmethod
     def shot_age(cls, ev: "ShotEvent", ctx: RenderContext) -> float:

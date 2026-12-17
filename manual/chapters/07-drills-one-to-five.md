@@ -93,8 +93,28 @@ starts the instant it is drawn and stops when you hit it.
   scored, even if the target arrives a moment later. A shot that left early was
   a shot at nothing, and counting it would reward the one habit the drill exists
   to break.
-- **The target moves** at least a third of the screen between repetitions, so it
-  cannot be pre-aimed during the wait.
+- **It lands somewhere new each time**, at least a third of the screen from
+  where it last appeared, so it cannot be pre-aimed during the wait.
+
+**It can also travel, and by default it does not.** Page Up and Page Down reach
+this drill, and its ladder starts at a standstill: at the bottom rung the drill
+is exactly what it has always been, a target that appears and waits to be hit.
+One press and it sets off at an angle of its own choosing when it pops up,
+bouncing off the inside of the playfield; at full tilt it crosses about a third
+of the shorter side of the screen every second, which is roughly six of its own
+diameters. Page Down walks it back down to standing still.
+
+Asked for in those terms: *"I want to be able to switch whether that target
+starts moving or not. Let's have the same button that controls the speed ...
+control whether it will move when it pops up and how fast it will move. The
+speed will start at zero."*
+
+**The measurement is the same at every rung.** The clock still runs from the
+instant the target is drawn to your first hit, and a moving target stays on
+screen for its full time rather than leaving early, so turning the speed up
+makes the shot harder without making the window shorter. And the keys reach a
+target that is already up: press Page Up while one is standing and that target
+starts moving, press Page Down and it stops where it is.
 
 It reports your best and your **median** time. The median is the honest one: a
 single lucky repetition is not a skill.

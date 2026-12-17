@@ -45,7 +45,7 @@ SERVER_NAME = "screenplink"
 # heavy modules stay unimported). A seam between two copies of one fact is
 # exactly where this project has been bitten before, so test_mcp checks that
 # the two agree rather than trusting the comment.
-SERVER_VERSION = "1.0.2"
+SERVER_VERSION = "1.1.0"
 DEFAULT_PORT = 8777                 # = lsa.introspect.server.DEFAULT_PORT; a test compares
 HOST = "127.0.0.1"
 # "Not running" must be answered inside ~2 s. Measured on this Windows box: a
@@ -146,6 +146,18 @@ TOOLS: dict = {
         "description": "what is painted, where, in screen AND camera "
                        "coordinates, with its red excess",
         "params": {}, "kind": "json",
+    },
+    "screen_png": {
+        "route": ("GET", "/screen.png"),
+        "description": "the app's own screen as a PNG, grabbed "
+                       "from the target window at its native "
+                       "size. A picture of what the shooter "
+                       "sees, not of what the camera sees",
+        "params": {"width": ("integer", "scale to this width; omit for "
+                             "the window's native size, "
+                             "which is what a figure in the "
+                             "user guide needs")},
+        "kind": "image",
     },
     "press_key": {
         "route": ("POST", "/key"),

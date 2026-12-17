@@ -87,7 +87,10 @@ class IntrospectServer:
     # 5.7 / 8.0 -- so the cost of being watched is about +1.3 ms at the 95th
     # percentile, against 6.7 ms of headroom.
     HEAVY = frozenset({"/frame", "/frame.png", "/frame.json",
-                       "/score", "/score.png", "/score.npy", "/drawn"})
+                       "/score", "/score.png", "/score.npy", "/drawn",
+                       # It grabs the whole target window and encodes a PNG,
+                       # which is the heaviest thing this server does.
+                       "/screen.png"})
 
     def __init__(self, routes: dict, host: str = "127.0.0.1",
                  port: int = DEFAULT_PORT, log=None) -> None:

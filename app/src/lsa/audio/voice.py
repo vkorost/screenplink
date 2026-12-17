@@ -566,8 +566,18 @@ def mode_events(before: dict, after: dict) -> list[str]:
         out.append("v_false_start")
     if after["dropped"] > before["dropped"]:
         out.append("v_figure_down")
-    if after["level"] > before["level"]:
-        out.append("v_level_up")
+    # NO LINE FOR A LEVEL. Dropped at his instruction, 2026-12-16: "there is
+    # this annoying sound message, I think it says 'level up' - I'm not sure
+    # why it plays and I'm not sure what its purpose is".
+    #
+    # The criterion was simply `level went up`, so on Escalating Ball it fired
+    # on EVERY ball broken -- a level there IS a hit -- and announced a number
+    # the drill already prints in the corner of the screen. A line that speaks
+    # on every hit is not news, it is a metronome.
+    #
+    # `v_level_up` stays DECLARED in VOICE and PHRASES on purpose: the
+    # recording exists, and an undeclared file is treated as an ordinary
+    # sound elsewhere in this app. It is simply never asked for.
     if after["cleared"] and not before["cleared"]:
         out.append("v_round_done")
     return out

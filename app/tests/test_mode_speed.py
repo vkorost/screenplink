@@ -189,6 +189,45 @@ def _reaction_speed(mode, c):
     return mode._speed_px(c)
 
 
+def _fly(mode, c):
+    """Advance until the bird is actually in the air.
+
+    `start()` SCHEDULES a throw rather than making one, because the trap is
+    heard `LAUNCH_LEAD_S` before the bird appears (asked for 2026-12-16).
+    So the arc does not exist until a few ticks have passed.
+    """
+    t = c.now
+    for _ in range(600):
+        if mode.alive:
+            return
+        t += 1 / 60.0
+        mode.advance(ctx(now=t))
+    raise AssertionError("the clay never launched")
+
+
+def _clay_vx(mode, c):
+    """Clay Pigeon's horizontal speed, with the PATTERN held fixed.
+
+    The arc is solved from a randomly chosen pattern, so the span differs
+    throw to throw -- and a slow instance that happened to draw a skimmer
+    against a fast one that drew a corner throw would compare two different
+    distances, not two speeds. Seeding makes both pick the same pattern, so
+    the only thing left varying is the multiplier under test.
+    """
+    mode._rng.seed(7)
+    mode.start(c)
+    _fly(mode, c)
+    return abs(mode.vx)
+
+
+def _clay_duration(mode, c):
+    """...and how long the bird is in the air, which moves the other way."""
+    mode._rng.seed(7)
+    mode.start(c)
+    _fly(mode, c)
+    return mode.duration
+
+
 # name -> [(what is measured, how, which way it moves when the speed goes UP)]
 # A DRILL THAT DECLARES A SPEED MUST APPEAR HERE. Section C1 enforces it, and
 # it did: Reaction declared one on 2026-11-09 and this file went red in the
@@ -199,6 +238,12 @@ MEASURED: dict[str, list] = {
     "reaction": [("pop-up target speed", _reaction_speed, +1)],
     "advancing": [("sideways drift", _drift, +1),
                   ("seconds to approach", _move_seconds, -1)],
+    # Added 2026-12-15, the same evening the drill was written -- and this
+    # check went red the moment Clay Pigeon declared `supports_speed`,
+    # exactly as its own comment above promises, before the drill had been
+    # shot at a second time.
+    "clay": [("bird speed across the screen", _clay_vx, +1),
+             ("seconds in the air", _clay_duration, -1)],
 }
 
 declared = sorted(m.name for m in

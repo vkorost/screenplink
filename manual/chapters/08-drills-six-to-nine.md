@@ -1,13 +1,76 @@
-# The Drills: Six to Nine, the Figures
+# The Drills: Six to Nine
 
-Four drills share one cast of fifteen hand-drawn figures. They differ in what the
-figure does, not in how it is scored.
+Four drills, and they do not share a cast. **6** throws a clay disc on an arc.
+**7** and **8** share one set of fifteen hand-drawn figures and differ only in
+what the figure does. **9** is a filmed man.
+
+## 6 - Clay Pigeon
+
+![One throw, photographed eight times and laid over itself. The disc tumbles as it goes, and the level it is worth is printed at the top.](../media/clay.jpg)
+
+*One throw, photographed eight times and laid over itself. The disc tumbles as
+it goes, and the level it is worth is printed at the top. On screen there is
+one bird, in one place, at a time.*
+
+A disc is thrown across the screen on an arc, and you break it before it
+reaches the far side. Every break throws the next one faster.
+
+It is modelled on the real thing: the bird comes from the left edge or the
+right, or up out of either bottom corner, and **one throw in five is a low
+skimmer** that crosses the bottom of the screen almost flat instead of arcing
+over the middle.
+
+**The arc is worked out, not written down.** A throw says only three things --
+where it enters, where it leaves, and how high it peaks -- all as fractions of
+the playfield. The speed across and the pull downward are solved from those for
+the crossing time. That is why no speed setting and no screen shape can throw a
+bird off the top or drop it through the floor: the shape of the flight is a
+consequence of the three points, not a set of numbers that happen to work on
+one monitor.
+
+**It escalates the way the ball does.** Break a bird and the next one is five
+per cent faster, up to level five. A bird broken at level four is worth four
+points, so the score records how far up the ladder you got rather than how many
+you hit. The first bird crosses at about a third of a screen width a second.
+
+**The bird is a little smaller than the escalating ball** -- 0.065 of the
+shorter side of the playfield against the ball's 0.07 -- which was his call when
+asked. It is drawn as a disc seen edge on, squashed, and it is thrown so that
+it tumbles.
+
+**A bird that gets away costs you nothing but the throw.** It leaves the far
+side unbroken, the counter beside the level records it, and the trap resets in
+just over half a second. The pause is deliberate and it is long enough to see
+that it got away, because a trap that reloaded instantly would make a miss look
+like a bird that was never thrown.
+
+The readout beside the level is the whole state of the drill: the level you are
+on out of five, the speed multiplier that level has earned, how many of the
+birds thrown you have broken, and the best level you reached.
+
+**Page Up and Page Down** set the speed, remembered for this drill alone, on
+top of the escalation.
+
+In two-player mode each side gets its own bird, thrown into its own half.
+
+Two details carried over from the ball drills, because the same physics applies.
+A shot is confirmed two camera frames after the trigger breaks, so the hit test
+rewinds the bird to where it was at the moment of the shot; because a thrown arc
+is a parabola and a parabola can be evaluated at any instant, that rewind is
+exact rather than an approximation. And the drill's own ceiling still caps the
+speed keys, for the reason given under Escalating Ball.
+
+**It arrives without a voice.** Every other drill announces itself aloud when
+you start it. This one does not yet, because the announcements are recorded
+rather than synthesised and that recording has not been made.
+
+## The figures, and how they are scored
+
+Drills **7** and **8** draw from one cast of fifteen.
 
 ![One of the fifteen. The scoring rings are printed in the drawing itself.](../media/thug04.jpg)
 
 *One of the fifteen. The scoring rings are printed in the drawing itself.*
-
-## What they all have in common
 
 **The rings that score are the rings you can see.** They are printed in the
 artwork, and the app reads them out of the ink as polygons rather than guessing
@@ -34,11 +97,12 @@ stored in the figure's own coordinates and redrawn as it moves and scales, so a
 walking target carries its hits with it and takes them away when it leaves.
 
 **Thirty points drops it.** Each scoring hit adds its ring value to a running
-total shown beside the figure. At thirty the figure goes down into its own fall
-pose for a second, and the next one comes. The total belongs to that figure; the
-next one starts from zero.
+total shown beside the figure, and it is the total rather than the value of the
+last hit: *"I want you to flash the total number, not just the number I hit"*.
+At thirty the figure goes down into its own fall pose for a second, and the next
+one comes. The total belongs to that figure; the next one starts from zero.
 
-## 6 - Pop-Up Target
+## 7 - Pop-Up Target
 
 ![Two different figures, revealed at the same instant, one per side.](../media/mode6.jpg)
 
@@ -50,20 +114,6 @@ stays for a few seconds and leaves whether or not you hit it. Firing before it
 appears is a false start and is never scored. It measures the time from the
 figure appearing to your first hit, the rings those first hits found, and the
 figures that left unengaged.
-
-## 7 - Static Target
-
-![One figure, held, with its running total beside it.](../media/mode7.jpg)
-
-*One figure, held, with its running total beside it.*
-
-One figure, standing, until you drop it. The counter beside it shows the running
-total rather than the value of the last hit -- *"I want you to flash the total
-number, not just the number I hit"* -- and the holes stay on the figure while it
-stands. A new round is a new figure, and it takes its holes with it.
-
-This is the paper-target readout: where the shots went, what they scored, and how
-long the string took.
 
 ## 8 - Moving Target
 
@@ -111,3 +161,19 @@ holes: he moves every frame, and holes on him would be new lit area on every one
 of them. The counter carries the feedback instead.
 
 When he goes down he plays his own fall, rests for a second, and comes back.
+
+## Where Static Target went
+
+**If you knew this app at version 1.0, key 7 was Static Target: one figure,
+standing, until you dropped it.** It is no longer on the menu. Clay Pigeon took
+key 6, Pop-Up Target moved up into the 7 that freed up, and Moving Target and
+Animated Target did not move at all: they are still 8 and 9.
+
+It went because Moving Target already contains it. A figure that walks toward
+you also stands still and holds, with the same cast, the same printed rings, the
+same running total and the same thirty points to drop it -- so Static Target was
+the hold, on its own, with the walking taken out.
+
+The holes-stay-on-the-figure behaviour it was known for is not lost with it.
+That belongs to the figures and is described above, and you get it in both
+drills that use them.

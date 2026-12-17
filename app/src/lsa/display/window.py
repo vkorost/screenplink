@@ -14,6 +14,7 @@ process is also running computer vision on every camera frame.
 from __future__ import annotations
 
 import time
+from collections import deque
 
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QPainter, QScreen
@@ -86,6 +87,14 @@ class TargetWindow(QWidget):
         self._timer.setInterval(max(1, int(1000 / max(1, target_fps))))
         self._timer.timeout.connect(self._tick)
         self._timer.start()
+        # The paint-pacing window. Bounded, so it cannot grow in a long
+        # session, and it describes the RECENT past rather than the average
+        # since launch -- an average over an hour hides a bad minute.
+        self._pace_intervals: deque = deque(maxlen=self.PACE_SAMPLES)
+        self._pace_durations: deque = deque(maxlen=self.PACE_SAMPLES)
+        self._pace_last: "float | None" = None
+        self._pace_count = 0
+        self._pace_cache: "tuple[float, dict] | None" = None
 
         # THE POINTER IS HIDDEN FROM THE MOMENT THIS WINDOW EXISTS (2026-10-22).
         # His request: "now my mouse cursor is big, could it be that the big
@@ -180,12 +189,95 @@ class TargetWindow(QWidget):
         if self.scene.advance(self.rect()):
             self.update()
 
+    # -- HOW EVENLY DOES IT DRAW -------------------------------------------
+    #
+    # THE APP MEASURED ITS CAMERA LOOP ELEVEN WAYS AND ITS OWN DRAWING NOT AT
+    # ALL. That gap is why a drawing fault could only be guessed at.
+    #
+    # He reported one on 2026-12-16: "the ball outline is jittering, the first
+    # ball in the round is OK, the second is jittering". A moving target is
+    # advanced by ELAPSED TIME (`Ball.advance` multiplies by `ctx.dt`), so an
+    # uneven gap between paints lands as an uneven STEP, and the faster the
+    # target the larger that step. The same unevenness is invisible on a slow
+    # ball and plain on a fast one, which is exactly the shape of his report.
+    #
+    # So the question "is the app drawing evenly" has to be answerable with a
+    # number before anybody reasons about causes. Three guesses were offered
+    # that evening -- the recorder, my own background suites, the interpreter
+    # lock -- and not one of them could be confirmed or refused, because
+    # nothing on the machine knew how far apart two paints were.
+    #
+    # THE COST IS TWO CLOCK READS AND A DEQUE APPEND per frame.
+    PACE_SAMPLES = 240                  # about five seconds at 45fps
+    #: An interval this many times the timer's own period is a STUTTER. 1.75
+    #: because a missed frame doubles the gap and a merely late one does not:
+    #: the number has to sit between those, not at either.
+    STUTTER_FACTOR = 1.75
+
+    #: How long a computed summary may be reused. The pacing window is 240
+    #: samples and summarising it SORTS BOTH LISTS, which is 480 items an
+    #: agent polling `/state` was paying for on every request. Measured:
+    #: `test_introspect` put the capture loop's cost at +1.06 ms against its
+    #: own 1.0 ms bar, so the instrument built to find a drawing fault was
+    #: itself charging the detector. A quarter second is far shorter than any
+    #: window a human reads this in, and the count below says how stale it is.
+    PACE_CACHE_S = 0.25
+
+    def paint_pace(self) -> dict:
+        """How evenly the window is painting, in milliseconds.
+
+        A read: it allocates nothing the paint path needs and takes no lock,
+        and a summary at most `PACE_CACHE_S` old is reused rather than
+        recomputed, so polling this cannot tax the detector.
+
+        `nominal_ms` is what the frame timer asks for, so a median well above
+        it means the app cannot keep its own schedule.
+        """
+        now_s = time.perf_counter()
+        cached = self._pace_cache
+        if cached is not None and now_s - cached[0] < self.PACE_CACHE_S:
+            return cached[1]
+        iv = sorted(self._pace_intervals)
+        dur = sorted(self._pace_durations)
+        nominal = float(self._timer.interval())
+
+        def at(xs, q):
+            return round(xs[min(len(xs) - 1, int(len(xs) * q))] * 1000.0, 2) if xs else None
+
+        bar = nominal * self.STUTTER_FACTOR / 1000.0
+        out = {
+            "paints": self._pace_count,
+            "nominal_ms": round(nominal, 2),
+            "interval_median_ms": at(iv, 0.5),
+            "interval_p95_ms": at(iv, 0.95),
+            "interval_worst_ms": round(iv[-1] * 1000.0, 2) if iv else None,
+            "paint_median_ms": at(dur, 0.5),
+            "paint_worst_ms": round(dur[-1] * 1000.0, 2) if dur else None,
+            # The count that answers "is it jittering": how many of the last
+            # `PACE_SAMPLES` gaps were long enough to show as a jump.
+            "stutters": sum(1 for v in iv if v > bar),
+            "stutter_bar_ms": round(bar * 1000.0, 2),
+            "samples": len(iv),
+            "note": ("intervals between successive paints; a stutter is a gap "
+                     "over the bar, which a moving target turns into a jump "
+                     "proportional to its speed"),
+        }
+        self._pace_cache = (now_s, out)
+        return out
+
     def paintEvent(self, _ev) -> None:
+        began = time.perf_counter()
+        if self._pace_last is not None:
+            self._pace_intervals.append(began - self._pace_last)
+        self._pace_last = began
+        self._pace_count += 1
+
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)
         p.setRenderHint(QPainter.TextAntialiasing, True)
         self.scene.paint(p, self.rect())
         p.end()
+        self._pace_durations.append(time.perf_counter() - began)
         # After `p.end()`, so a listener that photographs the screen sees
         # the finished frame rather than a partly composited one.
         self.painted.emit()

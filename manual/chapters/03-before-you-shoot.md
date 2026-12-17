@@ -23,6 +23,16 @@ In order, it:
 Then it says what it found. A green verdict means it detected its own shots and
 is ready. A problem names itself and names the one thing to do about it.
 
+**One bad reading is not a verdict.** The test dots are the app shooting at
+itself, and a single dim one can be a passing reflection or a moment of glare
+rather than a camera fault. So the first time it sees one in a session the app
+says the camera looks degraded, prints whatever contradicts that -- a confirmed
+mapping, a healthy frame rate -- and lets you shoot. Only a second one in the
+same session blocks you and asks you to look at the camera. This changed in
+version 1.1, after a launch that condemned a perfectly good camera on one
+reading and went green four minutes later while the pistol had been registering
+all along.
+
 **This is the part to leave alone.** Every step photographs the screen, so a shot
 fired into it is measured as part of the room.
 

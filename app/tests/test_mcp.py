@@ -74,7 +74,11 @@ ENDPOINTS: dict = INDEX["endpoints"]
 sys.path.insert(0, str(SRC))
 import lsa.mcp as mcp                                         # noqa: E402
 
-check(len(ROUTES) == 14, "the app serves 14 routes (this suite was written "
+# 15 since 2026-12-16, when /screen.png was added so the user guide's figures
+# could be captured from the app itself. The number is pinned rather than
+# computed on purpose: a route appearing without anyone noticing is how an
+# endpoint ships undocumented and unmeasured.
+check(len(ROUTES) == 15, "the app serves 15 routes (this suite was written "
       "against that)", f"it now serves {len(ROUTES)}: read the new ones")
 
 
@@ -398,7 +402,7 @@ note(">>", {"jsonrpc": "2.0", "id": 3, "method": "tools/list"})
 r = c.rpc("tools/list")
 note("<<", r)
 tools = {t["name"]: t for t in (r or {}).get("result", {}).get("tools", [])}
-check(set(tools) == set(mcp.TOOLS) and len(tools) == 11,
+check(set(tools) == set(mcp.TOOLS) and len(tools) == 12,
       "tools/list names every tool and no other", f"{sorted(tools)}")
 for name, spec in mcp.TOOLS.items():
     t = tools.get(name, {})

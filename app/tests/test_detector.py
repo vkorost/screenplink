@@ -140,6 +140,55 @@ def _find(params: DetectorParams, gain, frame: np.ndarray):
     return det, det.process(frame, timestamp=0.0)
 
 
+def size_floor_checks() -> bool:
+    """31. The FLOOR under the size gate (the 2026-12-15 phantom shot).
+
+    He reported one trigger pull popping two bouncing balls that were next to
+    each other but not overlapping. `BouncingBalls.shot` awards the hit to
+    exactly one ball, so that is two shot events from one pull, and the log
+    confirmed two reports with the same timestamp and the same microphone
+    peak.
+
+    The populations, microphone as ground truth over 292 shots:
+
+        heard        n=280   area p10 371, median 608
+        phantoms     n=12    area 9..40, peak 13..16
+
+    These checks are fitted to those numbers, not to a taste.
+    """
+    ok = True
+    print("\n31. The floor under the size gate (the 2026-12-15 phantom shot)")
+
+    P = DetectorParams()
+    # The phantoms, verbatim from the session log: (peak, area).
+    PHANTOMS = [(13, 13), (13, 18), (14, 13), (14, 16), (14, 18), (14, 19),
+                (14, 30), (16, 40), (13, 19), (14, 9), (14, 12), (15, 23)]
+    # Real shots a click confirmed, the small end of that night's population.
+    REAL_SMALL = [(41, 371), (73, 608), (84, 686), (101, 708), (78, 836)]
+
+    worst = max(a for _p, a in PHANTOMS)
+    ok &= check(f"every one of the 12 phantoms is under the floor (worst {worst} px)",
+                all(a < P.min_area for _p, a in PHANTOMS),
+                f"admitted: {[(p_, a) for p_, a in PHANTOMS if a >= P.min_area]}")
+    ok &= check("no shot a click confirmed is under it",
+                all(a >= P.min_area for _p, a in REAL_SMALL),
+                f"rejected: {[(p_, a) for p_, a in REAL_SMALL if a < P.min_area]}")
+    ok &= check("the floor keeps a 3x margin below the smallest corroborated "
+                "shot on record (130 px), as amp_area_per_gain was derived",
+                abs(P.min_area - 130 / 3.0) < 1.0, f"min_area={P.min_area}")
+
+    # THE FLOOR MUST ALSO HOLD WHERE THE MAP DOES NOT AMPLIFY. That is the
+    # whole fault: `amplified_min_area` returns max(min_area, slope), so at
+    # N = 1 the slope contributes nothing and only this floor is left.
+    ok &= check("it holds at N = 1, where the amplification slope is silent",
+                amplified_min_area(P, 1.0) >= float(P.min_area),
+                f"{amplified_min_area(P, 1.0)}")
+    ok &= check("and the amplified ask is never BELOW the floor",
+                all(amplified_min_area(P, n) >= float(P.min_area)
+                    for n in (1.0, 1.1, 2.0, 2.6, 3.0, 4.0)))
+    return ok
+
+
 def amp_area_gate_checks() -> bool:
     ok = True
     print("\n30. Size evidence where the score was amplified (the 2026-10-17 phantoms)")
@@ -244,7 +293,14 @@ def amp_area_gate_checks() -> bool:
             ask_full = pp.amp_area_per_gain * (n - 1.0)
             ok &= check(f"seam: scale {sc}, N {n}: full-frame ask {ask_full:.0f} px, converted, "
                         f"IS amplified_min_area",
-                        abs(max(float(pp.min_area), full_frame_to_working_area(pp, ask_full))
+                        # BOTH terms are full-frame now and both are
+                        # converted once, so the max is taken BEFORE the
+                        # conversion. Until 2026-12-15 min_area was
+                        # processing-scale and this line maxed an unconverted
+                        # floor against a converted slope; nothing noticed
+                        # while the floor was 2, because it never reached.
+                        abs(full_frame_to_working_area(
+                                pp, max(float(pp.min_area), ask_full))
                             - amplified_min_area(pp, n)) < 1e-6,
                         f"{full_frame_to_working_area(pp, ask_full)} vs {amplified_min_area(pp, n)}")
     return ok
@@ -975,6 +1031,7 @@ def main() -> int:
                 "frame 1/6" in ev_even and "drift first-vs-brightest 0.0 cam px" in ev_even,
                 ev_even)
 
+    ok &= size_floor_checks()
     ok &= amp_area_gate_checks()
     ok &= halo_checks()
     ok &= oversize_checks()

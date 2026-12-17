@@ -146,6 +146,8 @@ class _Actor:
 class AdvancingTarget(Mode):
     """A figure walks toward you, holds, and walks away."""
 
+    uses_figures = True        # draws from the targets/ catalogue
+
     name = "advancing"
     title = "Moving Target"
     summary = ("A figure comes toward you and goes away, at random. Size is distance. "
@@ -460,6 +462,11 @@ class AdvancingTarget(Mode):
         a.released_at = None
 
     # -- play -----------------------------------------------------------------
+
+    def begin_now(self, ctx) -> None:
+        """Make every actor live immediately. See `Mode.begin_now`."""
+        for _a in self._actors:
+            _a.live_at = 0.0
 
     def advance(self, ctx: RenderContext) -> bool:
         changed = False

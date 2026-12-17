@@ -55,6 +55,40 @@ class Verdict(str, Enum):
     BLOCKED = "blocked"          # do not waste his trigger finger
 
 
+def voice_line_for(verdict: "Verdict", camera_condemned: bool) -> "str | None":
+    """Which line the speaker says for a verdict, or None for silence.
+
+    THE SPOKEN LINE MAY NEVER BE GRAVER THAN THE SCREEN. A shooter is
+    downrange, hears it once, cannot re-read it, and believes it over the
+    board. This project has had to make that correction four times in
+    different places, which is why the rule now lives in ONE function with a
+    check behind it instead of inline beside each caller (RULES E1, and the
+    reason a rule with no instrument is a comment).
+
+      READY     -> "Ready. Start shooting."
+      DEGRADED  -> NOTHING. The board says "USABLE, with the reservations
+                   below" and stays on screen; announcing that as a failure
+                   is what he ruled out on 2026-12-16: "It is OK to briefly
+                   flash that message and then hide it; it is not OK to play
+                   sound 'Not ready' in this case." Silence rather than
+                   "Ready", because this verdict exists precisely because
+                   something disagreed, and a cheerful line would be the same
+                   fault with the sign reversed.
+      BLOCKED   -> "Camera failed. Do not shoot." when the camera really is
+                   not delivering frames, otherwise "Not ready. Check the
+                   screen."
+
+    It says nothing about the two callers that announce a SLEEPING DISPLAY or
+    a pattern calibration that found too few markers: those are genuine
+    not-ready states, they are not verdicts, and they keep their line.
+    """
+    if verdict is Verdict.READY:
+        return "v_ready"
+    if verdict is Verdict.DEGRADED:
+        return None
+    return "v_camera_bad" if camera_condemned else "v_not_ready"
+
+
 # What fraction of emulated shots must come back. Below the first number the
 # app is not usable; between them it works but loses shots noticeably.
 #
@@ -214,6 +248,51 @@ def camera_not_delivering(c: SelfCheck) -> bool:
     return c.probe_dot is not None and c.probe_dot < PROBE_DOT_BAD_BELOW
 
 
+def camera_proved_itself(c: SelfCheck) -> list[str]:
+    """What THIS launch already proved the camera can do, in plain words.
+
+    Every finding below concludes the same thing -- go and fix the camera --
+    and this app has now reached that conclusion three times about a camera
+    that was working, each time from ONE measurement:
+
+      2026-10-19  the monitor had power-saved. A flash difference of 0.0 was
+                  read as a blind camera, which cycled it into a wedge.
+      2026-11-08  a probe dot of 10 blocked the launch and told him to unplug
+                  the camera; four minutes later the same dot read 111, and
+                  his gun had been registering throughout.
+      2026-12-14  a 77" QD-OLED. Its brightness limiter crushes a full-field
+                  white flash by design, so the flash read 11.7-14.0 against
+                  a bar of 40 fitted on a 42" matte LCD -- while the SAME
+                  launches found the screen at confidence 1.00, built a
+                  homography, detected 12 of 12 test dots and held a mapping
+                  at 0.71mm. Three launches, three times told to go and fix a
+                  camera that had just measured his screen to within seven
+                  tenths of a millimetre.
+
+    So the evidence is gathered ONCE, here, and every camera finding consults
+    it. v1.0.2 added this cross-check to the probe dot alone and left the
+    other two conclusions untouched; a guard that names the callers its
+    author thought of is RULES E2, and this is that rule costing a session.
+
+    Returns an empty list when the launch proves nothing -- which is the
+    honest state when the display really is asleep or the lens really is
+    covered, and is why those cases still block.
+    """
+    proof: list[str] = []
+    if c.calibrated and c.held_out_mm is not None:
+        proof.append(f"a mapping measured through this camera, held-out "
+                     f"{c.held_out_mm:.2f}mm")
+    if c.fired and c.detected == c.fired:
+        proof.append(f"all {c.detected} of {c.fired} test dots seen on that "
+                     f"screen")
+    m = c.margin
+    if m is not None and m >= MARGIN_DEGRADED:
+        proof.append(f"a signal margin of {m:.1f}x")
+    if c.fps is not None and c.fps >= 30.0:
+        proof.append(f"{c.fps:.0f} fps")
+    return proof
+
+
 def _camera_findings(c: SelfCheck) -> list[Finding]:
     """Faults in the camera itself, which no software setting can work around."""
     out: list[Finding] = []
@@ -221,12 +300,9 @@ def _camera_findings(c: SelfCheck) -> list[Finding]:
     if camera_not_delivering(c):
         # The measurements from THIS launch that disagree, named rather than
         # ignored. A camera holding a confirmed mapping and a healthy frame
-        # rate is not a camera to unplug on one faint reading.
-        against = []
-        if c.fps is not None and c.fps >= 30.0:
-            against.append(f"{c.fps:.0f} fps")
-        if c.calibrated and c.held_out_mm is not None:
-            against.append(f"a confirmed mapping at {c.held_out_mm:.2f}mm")
+        # rate is not a camera to unplug on one faint reading. Gathered by
+        # `camera_proved_itself`, which every camera finding shares.
+        against = camera_proved_itself(c)
         contra = ("; the same launch measured " + " and ".join(against)
                   if against else "")
         repeated = c.probe_dot_bad_runs >= 2
@@ -265,30 +341,83 @@ def _camera_findings(c: SelfCheck) -> list[Finding]:
             ))
 
     if c.exposure_spread is not None and c.exposure_spread < 0.25:
-        out.append(Finding(
-            Verdict.BLOCKED,
-            "The camera is IGNORING the exposure setting.",
-            "Everything downstream depends on a dark, fixed exposure: without "
-            "it the screen never fades to a ghost, the noise floor climbs and "
-            "real shots are lost. This is the camera, not the app.",
-            "Unplug and replug the camera. If that does not help, open the "
-            "camera's own driver dialog and untick 'Low Light Compensation' "
-            "and any auto exposure.",
-            f"brightness moved only {c.exposure_spread * 100:.0f}% across the "
-            f"whole exposure range; a working camera moves 80%+",
-        ))
+        # The third instance of the same shape, found by grepping for it
+        # rather than by it costing another session (RULES E1). A camera that
+        # mapped the screen and saw every test dot is demonstrably usable,
+        # whatever the sweep measured, so say what was seen and let him shoot.
+        proof = camera_proved_itself(c)
+        if proof:
+            out.append(Finding(
+                Verdict.DEGRADED,
+                "The exposure sweep barely moved the picture, but the camera "
+                "is working.",
+                "Brightness hardly changed across the whole exposure range, "
+                "which usually means the camera is overriding the setting -- "
+                "yet this same launch " + ", ".join(proof) + ".",
+                "Nothing, if your shots are registering. If the noise floor "
+                "climbs, open the camera's driver dialog and untick 'Low "
+                "Light Compensation' and any auto exposure.",
+                f"brightness moved only {c.exposure_spread * 100:.0f}% across "
+                f"the whole exposure range; contradicted by "
+                + " and ".join(proof),
+            ))
+        else:
+            out.append(Finding(
+                Verdict.BLOCKED,
+                "The camera is IGNORING the exposure setting.",
+                "Everything downstream depends on a dark, fixed exposure: "
+                "without it the screen never fades to a ghost, the noise "
+                "floor climbs and real shots are lost. This is the camera, "
+                "not the app.",
+                "Unplug and replug the camera. If that does not help, open "
+                "the camera's own driver dialog and untick 'Low Light "
+                "Compensation' and any auto exposure.",
+                f"brightness moved only {c.exposure_spread * 100:.0f}% across "
+                f"the whole exposure range; a working camera moves 80%+",
+            ))
 
     if c.flash_difference is not None and c.flash_difference < 18.0:
-        out.append(Finding(
-            Verdict.BLOCKED,
-            "The camera cannot see this screen.",
-            "The monitor was flashed white then black and the camera barely "
-            "noticed. Either it is not pointed at the screen, something is "
-            "covering it, or the display is asleep.",
-            "Check the camera is aimed at the monitor with the whole panel in "
-            "view, and that nothing is over the lens.",
-            f"flash difference {c.flash_difference:.1f}, healthy is 40+",
-        ))
+        # THE FLASH DIFFERENCE IS A PROXY FOR "can the camera see the screen",
+        # and the same launch holds the DIRECT answer. RULES C6, which this
+        # project has paid for four times.
+        #
+        # Repetition is the wrong discriminator here, which is why this is not
+        # a copy of the probe dot's rule. A faint probe dot recovers; an OLED's
+        # brightness limiter does not. On a QD-OLED a full-field white flash
+        # reads low on EVERY launch for ever, so "twice is the camera" would
+        # simply block on the second launch instead of the first. What settles
+        # it is whether the camera demonstrably saw the screen at all.
+        proof = camera_proved_itself(c)
+        if proof:
+            out.append(Finding(
+                Verdict.DEGRADED,
+                "The screen flash barely registered, but the camera can see "
+                "the screen.",
+                "The monitor was flashed white then black and the camera "
+                "hardly noticed -- yet this same launch " + ", ".join(proof)
+                + ". A camera that mapped this screen is not a camera that "
+                "cannot see it. A self-dimming panel does this: an OLED's "
+                "brightness limiter holds back a full white field while "
+                "leaving a small bright dot near peak, which is the only part "
+                "a laser needs.",
+                "Nothing, if your shots are registering. If they are not, the "
+                "flash is worth re-measuring with C.",
+                f"flash difference {c.flash_difference:.1f}, and 40+ is "
+                f"typical of a matte LCD; contradicted by "
+                + " and ".join(proof),
+            ))
+        else:
+            out.append(Finding(
+                Verdict.BLOCKED,
+                "The camera cannot see this screen.",
+                "The monitor was flashed white then black and the camera "
+                "barely noticed, and nothing else this launch measured says "
+                "otherwise. Either it is not pointed at the screen, something "
+                "is covering it, or the display is asleep.",
+                "Check the camera is aimed at the monitor with the whole "
+                "panel in view, and that nothing is over the lens.",
+                f"flash difference {c.flash_difference:.1f}, healthy is 40+",
+            ))
 
     return out
 

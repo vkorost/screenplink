@@ -69,9 +69,15 @@ from .figure import (HEAD_NOTE, MAX_MARKS, NO_RING, SINGLE_BUDGET, Fall, Figure,
                      paint_hint, paint_hits, shots_per_figure)
 
 
-@register(key=Qt.Key_7)
+@register()
 class ImageTarget(Mode):
     """One figure, scored by ring."""
+
+    uses_figures = True        # draws from the targets/ catalogue
+
+    # RETIRED 2026-12-15: Clay Pigeon took key 7. See `Mode.retired` for why
+    # this is hidden rather than deleted -- nine mutation faults point here.
+    retired = True
 
     name = "image"
     title = "Static Target"

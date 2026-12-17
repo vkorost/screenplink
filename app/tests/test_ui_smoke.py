@@ -1934,7 +1934,11 @@ def main() -> int:
           and host.mode is not first_ball)
     # The figure modes, through the real key path (the same path the G
     # incident showed can silently swallow a key).
-    for key_, name_ in ((Qt.Key_6, "popup"), (Qt.Key_7, "image"),
+    # THE HUMAN FIGURES ARE 7, 8, 9 since 2026-12-15, and key 6 is Clay
+    # Pigeon, which is a disc and not a figure. This list named `image` on key
+    # 7 until that day; Static Target was retired and Clay Pigeon took its
+    # place, then 6 and 7 were swapped so the figures sit together.
+    for key_, name_ in ((Qt.Key_6, "clay"), (Qt.Key_7, "popup"),
                         (Qt.Key_8, "advancing"), (Qt.Key_9, "animated")):
         lab._on_target_key(key_)
         mode_before = host.mode
@@ -1954,11 +1958,12 @@ def main() -> int:
         m_ = cls_()
         lab._select_mode(m_)
         ctx_m = lab.scene._context(time.perf_counter(), 0.0, _rect_m)
-        if cls_.name == "popup":
-            m_.next_at = 0.0
-        elif cls_.name == "advancing":
-            for a_ in m_._actors:
-                a_.live_at = 0.0
+        # ASKED OF THE DRILL, NOT LISTED HERE. This used to reach into Pop-Up
+        # and Advancing by name and set their private timers; Clay Pigeon's
+        # two-second opening throw (2026-12-16) would have been a third name,
+        # and the drill after that would have failed instead of being covered.
+        # `Mode.begin_now` is a no-op for a drill that starts with a target.
+        m_.begin_now(ctx_m)
         for _ in range(3):
             m_.advance(lab.scene._context(time.perf_counter(), 0.0, _rect_m))
         if getattr(cls_, "is_screen", False):
@@ -1974,6 +1979,22 @@ def main() -> int:
             _aimless.append((cls_.name, tgt_))
     check("the --modetest walk-through finds something to aim at in every mode",
           not _aimless, str(_aimless))
+    # AND THE HOOK IS NOT DEAD WEIGHT. Every drill answers `begin_now`, and at
+    # least the three that deliberately open with nothing up must CHANGE
+    # something when asked -- a hook nothing overrides is a comment, and a
+    # drill that silently stopped overriding it would make the check above
+    # pass for the wrong reason.
+    from lsa.modes.base import Mode as _Mode_LU
+    _empty_openers = []
+    for cls_ in _arcade.available():
+        if getattr(cls_, "is_screen", False):
+            continue
+        if cls_.begin_now is not _Mode_LU.begin_now:
+            _empty_openers.append(cls_.name)
+    check("the drills that open with nothing up declare it themselves "
+          "(Mode.begin_now), so the walk-through asks instead of naming them",
+          {"popup", "advancing", "clay"} <= set(_empty_openers),
+          f"overriding drills: {sorted(_empty_openers)}")
     # ...and waits for a mode that has nothing up YET instead of reporting "no target"
     class _StubTimer:
         scheduled: list = []
@@ -2316,10 +2337,18 @@ def main() -> int:
     # fail the build -- the same "pinned to the world as it was" shape as the
     # twelve-figure counts in test_artwork.
     _mode_keys = [e.key for e in _modereg.values() if e.key is not None]
-    check("key 0 is not claimed by any mode, and every mode has a distinct key",
+    # A RETIRED DRILL IS EXPECTED TO HAVE NO KEY. `Mode.retired` was added
+    # 2026-12-15 when Clay Pigeon took Static Target's place: the retired
+    # drill stays registered so its nine mutation faults keep biting, and
+    # deliberately answers no key. Comparing against every registered mode
+    # would therefore demand a key for a drill that must not have one.
+    _keyed_expected = [c for c in _all_modes() if not getattr(c, "retired", False)]
+    check("key 0 is not claimed by any mode, and every mode that is offered "
+          "has a distinct key",
           Qt.Key_0 not in _mode_keys
-          and len(_mode_keys) == len(set(_mode_keys)) == len(_all_modes()),
-          str([(chr(k) if 32 < k < 127 else k) for k in _mode_keys]))
+          and len(_mode_keys) == len(set(_mode_keys)) == len(_keyed_expected),
+          f"{[(chr(k) if 32 < k < 127 else k) for k in _mode_keys]} "
+          f"vs {len(_keyed_expected)} offered")
     # 2026-10-21: the drills were renumbered on 2026-10-18 and this check was not,
     # so it asked for "6 clear the board" while 6 is Pop-Up Target and 5 is Clear
     # The Board -- the same staleness the legend itself had. The registry-agreement

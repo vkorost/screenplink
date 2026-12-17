@@ -42,8 +42,28 @@ def context(now: float = 0.0, dt: float = 0.1) -> RenderContext:
                          stats=SessionStats())
 
 
-def frame_with_dot(peak: int, size: int = 6, where=(320, 180)) -> np.ndarray:
-    """A red dot of a given brightness on a dark frame."""
+def frame_with_dot(peak: int, size: int = 12, where=(320, 180)) -> np.ndarray:
+    """A red dot of a given brightness on a dark frame.
+
+    SIZE RAISED FROM 6 TO 8 on 2026-12-15, when `min_area` went from 2 to 43
+    full-frame px after a phantom shot scored beside a real one. A 6x6 dot
+    covers 36 px, which is SMALLER THAN EVERY PHANTOM measured that night
+    (9 to 40 px) and a tenth of a real shot (p10 371 px). The floor rejects
+    it, and rightly: by that night's data a blob that size is noise.
+
+    So this is the fixture's premise being corrected, not the check being
+    weakened (RULES C15 cuts the other way here -- the old fixture was
+    EASIER than the bench, not harder). 12x12 is 144 px, still well under a
+    real shot (p10 371 px) and still faint at the brightnesses used.
+
+    WHY 12 AND NOT 8. The first attempt at this used 8. The checks that drive
+    the REAL capture loop build `DetectorParams()` with every default, so the
+    threshold is 60, and a 3x3 blur drops the edge of a peak-70 dot below
+    that -- leaving only a core of a few dozen pixels. The AREA the detector
+    sees is therefore much smaller than the square drawn here, which is the
+    whole reason the first guess did not clear the floor. Size the fixture by
+    what the detector MEASURES, not by what the fixture draws (RULES C6).
+    """
     f = np.zeros((360, 640, 3), dtype=np.uint8)
     f[:, :, :] = 12
     x, y = where
@@ -3781,7 +3801,16 @@ def main() -> int:
     # was prose that went stale the moment a mode was added.
     check("the modes whose content never stops are paused for a whole round; "
           "every other mode lets the map learn at rest",
-          sorted(always) == ["animated", "ball", "balls"], str(sorted(always)))
+          # CLAY ADDED 2026-12-15. A bird is in flight for the whole of its
+          # pass, and the only still moments are the sub-second trap resets
+          # between throws. `moving_at` returns True throughout rather than
+          # tracking those gaps: a learner sample landing in one would be
+          # judged against a screen a bird had just crossed, and the cost of
+          # being wrong here is the 2026-10-17 incident above -- a walking
+          # figure taught the map that the brightest third of the panel was
+          # its weakest and cost him the right-hand side.
+          sorted(always) == ["animated", "ball", "balls", "clay"],
+          str(sorted(always)))
     lab_adv.learn(_shot35(900, 500, 90, t=t_move))
     check("the log line for a paused mode NAMES the mode (a silently dead learner is the fault)",
           any("in mode 'advancing'" in ln and "paused" in ln for ln in lab_adv.log),

@@ -746,10 +746,10 @@ class BulletHoles(Layer):
         self._seed = 0
         # Settled holes, drawn once into a pixmap and blitted thereafter.
         # See `paint` for why this is not a micro-optimisation.
-        self._baked: QPixmap | None = None
-        self._baked_keys: tuple = ()
-        self._baked_size: tuple[int, int] = (0, 0)
-        self._baked_dark = True
+        # One small pixmap per settled hole, keyed by what the drawing
+        # depends on and nothing else. See `_sprite` for the measurement
+        # that replaced the full-screen bake this used to hold.
+        self._sprites: dict = {}
 
     @classmethod
     def hole_radius(cls, ctx: RenderContext) -> float:
@@ -768,7 +768,6 @@ class BulletHoles(Layer):
 
     def clear(self) -> None:
         self.holes.clear()
-        self._baked = None
 
     def move(self, index: int, x: float, y: float) -> bool:
         """Nudge an existing hole once its final position is known.
@@ -803,6 +802,83 @@ class BulletHoles(Layer):
             if now - h.born < self.FLASH_S:
                 return True
         return bool(self.fade_after_s)
+
+    #: How far from a hole's centre its ink can reach, in radii. DERIVED, not
+    #: guessed: the halo is 1.7r, a crack runs to 1.25r + 0.6r and carries a
+    #: pen 0.10r wide, so the furthest ink is about 1.90r. 2.30 leaves a clear
+    #: margin, and `test_modes` MEASURES the outer ring of a rendered sprite
+    #: rather than trusting this sentence -- a check that skips an edge cannot
+    #: report a fault at that edge.
+    SPRITE_REACH = 2.30
+
+    def _sprite(self, h, r: float, dark: bool) -> QPixmap:
+        """One settled hole, rendered once and stamped thereafter.
+
+        WHY THIS REPLACED A FULL-SCREEN BAKE, measured 2026-12-16 on his
+        3802x2116 television. The bake was correct and still cost too much,
+        in two ways a steady-state measurement cannot see:
+
+          * it blitted a FULL-SCREEN pixmap every frame -- 2.78 ms of a 16 ms
+            budget, paid whether one hole was on screen or eighty;
+          * and whenever the hole set changed it ALLOCATED a fresh 3802x2116
+            pixmap, about 32 MB, and redrew every hole into it INSIDE THE
+            FRAME. Measured on the frame a hole arrives or its refined
+            position lands: 16.95 ms at one hole, 23.42 at seventeen, 28.34
+            at thirty-four. Every one of those overruns the frame.
+
+        He reported it as "the ball outline is jittering, the first ball in
+        the round is OK, the second is jittering". That is this exactly: the
+        first ball flies over an empty screen, and by the second he has been
+        shooting, so holes are arriving and being refined under it. A target
+        is advanced by ELAPSED TIME, so an overrun frame lands as a jump
+        proportional to the target's speed, which is why it showed on the
+        fast ball and not the slow one.
+
+        THREE WRONG ANSWERS WERE OFFERED FIRST -- the recorder, background
+        test suites, the interpreter lock -- because the app measured its
+        camera loop eleven ways and its own drawing not at all, and every
+        measurement that was taken had no shots landing during it. See
+        `TargetWindow.paint_pace`, written that evening for this reason.
+
+        A hole never changes after it settles, so it is drawn ONCE into a
+        small pixmap and stamped after that. Adding a hole now costs one
+        small render instead of a whole screen, and a steady frame costs
+        seventeen small blits instead of one big one.
+        """
+        side = max(4, int(math.ceil(r * self.SPRITE_REACH * 2.0)) + 2)
+        # WHERE IT WILL BE STAMPED, as whole pixels. A pixmap can only be
+        # blitted on the pixel grid, so the hole's SUBPIXEL phase has to be
+        # rendered INTO the sprite or the picture changes.
+        #
+        # Measured when it was not: stamping a centred sprite at a rounded
+        # position moved 0.18% of pixels by up to 40 of 255 -- plainly a
+        # different picture, on a feature whose whole claim is that it draws
+        # the same thing faster. Keyed by the phase, it is pixel-identical.
+        bx = int(math.floor(h.x)) - side // 2
+        by = int(math.floor(h.y)) - side // 2
+        fx = h.x - math.floor(h.x)
+        fy = h.y - math.floor(h.y)
+        # Quantised, so a hole that is refined by a hair reuses its sprite
+        # rather than minting a new one. A 1/64 px step is far below what
+        # antialiasing can show and keeps the key countable.
+        key = (h.seed, round(r, 2), bool(dark),
+               round(fx * 64.0) / 64.0, round(fy * 64.0) / 64.0)
+        pm = self._sprites.get(key)
+        if pm is None:
+            pm = QPixmap(side, side)
+            pm.fill(Qt.transparent)
+            sp = QPainter(pm)
+            sp.setRenderHint(QPainter.Antialiasing)
+            # `_draw_hole` draws at the hole's own coordinates, so the
+            # painter is MOVED rather than the drawing duplicated: one
+            # definition of what a hole looks like (RULES E1).
+            sp.translate(side // 2 + fx - h.x, side // 2 + fy - h.y)
+            self._draw_hole(sp, h, r, dark, 1.0)
+            sp.end()
+            if len(self._sprites) > self.MAX_HOLES * 3:
+                self._sprites.clear()      # bounded; a new size empties it
+            self._sprites[key] = pm
+        return pm, bx, by
 
     def _draw_hole(self, p: QPainter, h, r: float, dark: bool,
                    alpha: float) -> None:
@@ -855,7 +931,6 @@ class BulletHoles(Layer):
         anything: the common case is the one plain pass.
         """
         if not self.holes:
-            self._baked = None
             return
         reach = self.hole_radius(ctx) * 4.5       # halo / flash / cracks
         occ = [o for o in ctx.occluders if o.z > self.z and any(
@@ -913,7 +988,6 @@ class BulletHoles(Layer):
         of a repaint stops growing with the score.
         """
         if not self.holes:
-            self._baked = None
             return
         p.setRenderHint(QPainter.Antialiasing)
         now = time.perf_counter()
@@ -940,26 +1014,9 @@ class BulletHoles(Layer):
 
         settled = [hole for hole in self.holes
                    if now - hole.born >= self.FLASH_S]
-        # The identity of the baked set: which holes, where, and at what
-        # size. A hole that MOVES when its refined position arrives changes
-        # this, so the pixmap is rebuilt rather than left stale.
-        key = tuple((hole.seed, round(hole.x, 1), round(hole.y, 1))
-                    for hole in settled)
-        if (self._baked is None or self._baked_keys != key
-                or self._baked_size != (w, h_px)
-                or self._baked_dark != dark):
-            pm = QPixmap(w, h_px)
-            pm.fill(Qt.transparent)
-            bp = QPainter(pm)
-            bp.setRenderHint(QPainter.Antialiasing)
-            for hole in settled:
-                self._draw_hole(bp, hole, r, dark, 1.0)
-            bp.end()
-            self._baked = pm
-            self._baked_keys = key
-            self._baked_size = (w, h_px)
-            self._baked_dark = dark
-        p.drawPixmap(0, 0, self._baked)
+        for hole in settled:
+            sprite, bx, by = self._sprite(hole, r, dark)
+            p.drawPixmap(bx, by, sprite)
 
         for hole in live:
             self._draw_hole(p, hole, r, dark, 1.0)
@@ -1669,7 +1726,7 @@ class KeyHelp(Layer):
         (("1", "Static Targets"), ("2", "Escalating Ball"),
          ("3", "Bouncing Balls"), ("4", "Reaction"),
          ("5", "Clear The Board")),
-        (("6", "Pop-Up Target"), ("7", "Static Target"),
+        (("6", "Clay Pigeon"), ("7", "Pop-Up Target"),
          ("8", "Moving Target"), ("9", "Animated Target")),
         (("M", "Main Menu"), ("K", "Keyboard Shortcuts"), ("N", "new round"), ("0", "hide/show the info"),
          ("O", "One Player (menu)"), ("T", "Two Players (menu)")),
@@ -2773,6 +2830,18 @@ class VerdictBoard(Layer):
         "blocked": "NOT READY",
     }
     READY_SECONDS = 4.0
+    # AND A DEGRADED VERDICT GOES AWAY TOO, ruled 2026-12-16 after he shot a
+    # launch that was working: "It is OK to briefly flash that message and
+    # then hide it."
+    #
+    # Longer than READY_SECONDS because there is something to read -- a
+    # degraded board carries a finding and its measurement, where a ready
+    # board carries a word. Shorter than for ever, which is what it was.
+    #
+    # BLOCKED IS STILL STICKY and that is deliberate: it is the one verdict
+    # that means do not waste your trigger finger, and a message that times
+    # out is a message that can be missed. Q brings any of them back.
+    DEGRADED_SECONDS = 9.0
     MAX_FINDINGS = 2
 
     def __init__(self) -> None:
@@ -2796,7 +2865,9 @@ class VerdictBoard(Layer):
         self.findings = [(f.headline, f.action, f.measured)
                          for f in found[:self.MAX_FINDINGS]]
         self.more = max(0, len(found) - self.MAX_FINDINGS)
-        self.until = (now + self.READY_SECONDS) if self.verdict == "ready" else 0.0
+        self.until = (now + self.READY_SECONDS if self.verdict == "ready"
+                      else now + self.DEGRADED_SECONDS if self.verdict == "degraded"
+                      else 0.0)
         self.visible = True
 
     def clear(self) -> None:

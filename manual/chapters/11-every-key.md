@@ -19,8 +19,8 @@ been removed.
 | **3** | Bouncing Balls |
 | **4** | Reaction |
 | **5** | Clear The Board |
-| **6** | Pop-Up Target |
-| **7** | Static Target |
+| **6** | Clay Pigeon |
+| **7** | Pop-Up Target |
 | **8** | Moving Target |
 | **9** | Animated Target |
 | **M** | Main Menu |
@@ -107,9 +107,24 @@ Moving Target stays exactly as you left it. The speed is saved, so the drill
 starts at your setting the next time you launch the app rather than reverting to
 the one it shipped with.
 
-Three drills move and therefore have a speed: Escalating Ball, Bouncing Balls
-and Moving Target. Press the keys anywhere else and the screen tells you that
-drill has no speed, rather than appearing to do something and doing nothing.
+Five drills have a speed: Escalating Ball, Bouncing Balls, Reaction, Clay
+Pigeon and Moving Target. Press the keys anywhere else and the screen tells you
+that drill has no speed, rather than appearing to do something and doing
+nothing.
+
+**Reaction starts at zero, and that is the drill as it has always been.** Its
+rung at the bottom of the ladder is a target that does not move, so the keys do
+not change it until you ask them to. One press of Page Up and the target starts
+travelling when it pops up, bouncing inside the playfield; Page Down walks it
+back to standing still. The measurement does not change at any rung: the clock
+still runs from the instant the target appears to your first hit, and the target
+stays on screen for the same time, so a fast one is a harder shot rather than a
+shorter one.
+
+The speed keys reach a target that is **already on screen**, which matters most
+here: pressing Page Up while a Reaction target is standing starts that target
+moving, and Page Down stops it dead. A drill that only read the speed when it
+placed the next target would read as a key that does nothing.
 
 The setting is a multiplier on the drill's own curve, from a quarter speed to
 three times, and 100 per cent is always on the way back. The drill's own ceiling

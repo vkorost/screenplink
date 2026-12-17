@@ -117,7 +117,37 @@ MAGAZINE_TOPUP = 10
 # first measurement on this machine.
 PIPELINE_LAG_DEFAULT = 0.095
 PIPELINE_LAG_MIN = 0.0
-PIPELINE_LAG_MAX = 0.150
+# 0.300 SINCE 2026-12-16, RAISED FROM 0.150 ON A DIRECT MEASUREMENT.
+#
+# The old ceiling was fitted against a desktop monitor and it was actively
+# wrong on a television. It did not merely fail to help: it CLAMPED the
+# learner, which logged "the measurement asked for more than a pipeline
+# latency can be" and went on under-rewinding for a whole session.
+#
+# What the ceiling has to admit is the chain from the app deciding where a
+# target is to that pixel being on the glass: Qt's paint, the compositor,
+# and the panel's own processing. On his 77-inch QD-OLED that totals about
+# 196ms, measured FROM PIXELS and not from a model:
+#
+#   A session was recorded on 2026-12-16 at 2100px/s. For each shot the
+#   bird was located in the camera frame by DIFFERENCING consecutive frames
+#   -- the bird moves and everything else does not -- and compared with the
+#   laser dot in that same frame. Nine shots had the dot inside the bird and
+#   the app scored every one of them a miss; three had it outside and were
+#   scored hits. The app's own `implied extra rewind` on those nine read
+#   +50, +53, +67, +69, +92, +94, +94, +100, +172ms. Median +92.
+#
+# THE CAMERA FRAME IS THE GROUND TRUTH and that is the whole point: it holds
+# the dot and the target together, so "was the shot on the target" needs no
+# model, no lag estimate and no rewind to answer. Reported by him in those
+# terms: "the rule should be if the red dot lands inside the outline -
+# that's a hit; because the red dot is equivalent of the bullet hitting that
+# target".
+#
+# IT IS STILL A CEILING. 300ms is past any believable display chain, so a
+# runaway measurement is still refused; it simply no longer refuses the
+# truth about this room.
+PIPELINE_LAG_MAX = 0.300
 
 
 def normalise_pipeline_lag(value: object) -> float:

@@ -91,8 +91,15 @@ Four diagnoses that are almost never what they look like:
   you move to one side.** That is the screen, not the app. A glossy or
   anti-reflective panel sends the beam away from the camera when you shoot at an
   angle, and nothing can be adjusted to recover it. See *The Screen It Needs*.
-- **Phantom shots** are something coloured on the monitor the camera watches,
-  not a fault in the detector. Move other windows off that screen.
+- **Phantom shots** are usually something coloured on the monitor the camera
+  watches. Move other windows off that screen. One kind was not, though, and it
+  is worth knowing the difference: **a single trigger pull registering as two
+  shots a few inches apart**, which showed itself by dropping two bouncing
+  balls that were nowhere near each other. That one was the detector, and it
+  was fixed in version 1.1 by raising the smallest blob it will accept as a
+  shot. The bar had been two pixels, which is not a bar; it is now a third of
+  the smallest clean hit ever measured here. If you see one pull score twice,
+  it is worth reporting rather than working around.
 - **A weak signal is not a reason to darken the room.** A dark room is the best
   condition this app can have. The cures are a longer exposure (**X**), a camera
   closer to the screen, or a shorter range.

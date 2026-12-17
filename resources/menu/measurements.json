@@ -1,5 +1,5 @@
 {
- "_note": "What each baked tile measures. `lit_pct_at_sixth` is what ONE tile would spend of a 4K screen at 1/6 of its width, the figure tools/menu_tile.py prints; the menu lays tiles at 1/7, which is smaller, so the real cost is lower. Measured at 1/7 on 2026-10-18 the eleven pictures come to 1.59% of the screen against the 2% budget. Entries under the drills' OLD numbering (5_discriminate, 6_clear, 7_popup, 8_image, 9_advancing, A_animated) were pruned the same day: after the renumbering they named no file on disk and were being read as measurements of tiles that no longer exist.",
+ "_note": "What each baked tile measures. `lit_pct_at_sixth` is what ONE tile would spend of a 4K screen at 1/6 of its width, the figure tools/menu_tile.py prints; the menu lays tiles at 1/7, which is smaller, so the real cost is lower. Measured at 1/7 on 2026-10-18 the eleven pictures come to 1.59% of the screen against the 2% budget. Entries under the drills' OLD numbering (5_discriminate, 6_clear, 7_popup, 8_image, 9_advancing, A_animated) were pruned the same day: after the renumbering they named no file on disk and were being read as measurements of tiles that no longer exist. 2026-12-15: Static Target was retired and Clay Pigeon took its place, then keys 6 and 7 were swapped so the human figures run 7, 8, 9 together. The entries were renamed with the files rather than left naming tiles that no longer exist, which is the same pruning this note already describes.",
  "1_static": {
   "ink": 16974,
   "peak": 71,
@@ -35,19 +35,19 @@
   "lit_pct_at_sixth": 0.4017,
   "bytes": 38980
  },
- "6_popup": {
+ "6_clay": {
+  "ink": 10256,
+  "peak": 71,
+  "red_excess": 0,
+  "lit_pct_at_sixth": 0.1932,
+  "bytes": 25081
+ },
+ "7_popup": {
   "ink": 1347,
   "peak": 71,
   "red_excess": 0,
   "fill_frac": 0.898,
   "lit_pct_at_sixth": 0.0254
- },
- "7_image": {
-  "ink": 1503,
-  "peak": 71,
-  "red_excess": 0,
-  "fill_frac": 0.898,
-  "lit_pct_at_sixth": 0.0283
  },
  "8_moving": {
   "ink": 3269,
@@ -76,6 +76,13 @@
   "red_excess": 0,
   "fill_frac": 0.428,
   "lit_pct_at_sixth": 0.189
+ },
+ "retired-image-target": {
+  "ink": 1503,
+  "peak": 71,
+  "red_excess": 0,
+  "fill_frac": 0.898,
+  "lit_pct_at_sixth": 0.0283
  },
  "single": {
   "ink": 12280,

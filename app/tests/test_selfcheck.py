@@ -130,6 +130,58 @@ def main() -> int:
     check("and sends him to check the aim, not the threshold",
           "aimed at the monitor" in words(r))
 
+    # --------------------------------------------------------------- 5b ------
+    # 2026-12-14 22:07. A 77" QD-OLED. Its brightness limiter crushes a
+    # full-field white flash BY DESIGN, so the flash read 11.7 against a bar
+    # fitted on a 42" matte LCD -- while the same launch found the screen at
+    # confidence 1.00, detected 12 of 12 test dots and held a mapping at
+    # 0.72mm. Three launches in five minutes each told him to go and fix a
+    # camera that had just measured his screen to within a millimetre.
+    #
+    # Repetition cannot settle this one: an OLED reads low on EVERY launch,
+    # so "twice is the camera" would block on the second instead of the
+    # first. The direct evidence settles it (RULES C6).
+    print("\n5b. a low flash difference the rest of the launch contradicts")
+    oled = SelfCheck(fired=12, detected=12, error_mm=3.72, peak_median=83,
+                     noise_floor=8, min_peak=14, fps=48.0, exposure_spread=1.0,
+                     flash_difference=11.7, held_out_mm=0.72, calibrated=True,
+                     audio_ok=True)
+    r = assess(oled)
+    flash = [f for f in r.findings if "flash" in f.headline.lower()
+             or "flash" in f.measured.lower()]
+    check("the flash is reported", bool(flash))
+    check("but it does NOT block a camera that mapped the screen",
+          all(f.verdict is not Verdict.BLOCKED for f in flash),
+          [f.verdict.name for f in flash])
+    check("the whole verdict is not BLOCKED either",
+          r.verdict is not Verdict.BLOCKED, r.verdict.name)
+    check("it names the evidence that contradicts it",
+          "0.72mm" in words(r) and "12 of 12" in words(r))
+    check("and it does NOT send him to re-aim a working camera",
+          "aimed at the monitor" not in words(r))
+
+    # The same low flash with NOTHING to contradict it is still the camera.
+    # This is the 2026-10-19 case -- a power-saved monitor -- and it must not
+    # be softened by the fix above.
+    asleep = SelfCheck(fired=12, detected=0, fps=20.0, exposure_spread=1.0,
+                       flash_difference=11.7, noise_floor=0, min_peak=10)
+    ra = assess(asleep)
+    check("an uncontradicted low flash still BLOCKS",
+          ra.verdict is Verdict.BLOCKED, ra.verdict.name)
+    check("and still says the camera cannot see the screen",
+          "cannot see this screen" in words(ra))
+
+    # The exposure sweep is the THIRD finding of this shape (RULES E1).
+    stuck = SelfCheck(fired=12, detected=12, error_mm=3.0, peak_median=83,
+                      noise_floor=8, min_peak=14, fps=48.0,
+                      exposure_spread=0.1, flash_difference=44.0,
+                      held_out_mm=0.72, calibrated=True, audio_ok=True)
+    rs = assess(stuck)
+    check("a stuck exposure sweep does not block a proven camera either",
+          rs.verdict is not Verdict.BLOCKED, rs.verdict.name)
+    check("and it does not tell him to replug a working camera",
+          "replug" not in words(rs))
+
     # ---------------------------------------------------------------- 6 ------
     # 2026-10-15 13:49. 18 fps, 32 pulses discarded as too short.
     print("\n6. too few frames to confirm a shot")
@@ -165,6 +217,42 @@ def main() -> int:
     check("it is honest that it is usable", "usable" in r.summary.lower())
     check("thin margin is called out", "margin" in words(r))
     check("and the few-mm error too", "millimetre" in words(r))
+
+    # --------------------------------------------------------------- 8b ------
+    print("\n8b. the spoken line is never graver than the screen")
+    #
+    # Ruled 2026-12-16, on a launch whose board read "USABLE, with the
+    # reservations below" over 12 of 12 test dots, a 0.53mm mapping and an
+    # 8.0x margin, while the speaker said "Not ready. Check the screen.":
+    # "It is OK to briefly flash that message and then hide it; it is not OK
+    # to play sound 'Not ready' in this case."
+    #
+    # THIS IS THE FOURTH TIME THE SAME CORRECTION HAS BEEN MADE in a
+    # different place, which is why the mapping is now one function with this
+    # check behind it. RED WHEN REVERTED: giving DEGRADED any line at all.
+    from lsa.selfcheck import voice_line_for
+    check("8b. a degraded verdict says NOTHING, in either camera state",
+          voice_line_for(Verdict.DEGRADED, False) is None
+          and voice_line_for(Verdict.DEGRADED, True) is None,
+          f"{voice_line_for(Verdict.DEGRADED, False)!r} / "
+          f"{voice_line_for(Verdict.DEGRADED, True)!r}")
+    check("8b. ready still announces itself",
+          voice_line_for(Verdict.READY, False) == "v_ready")
+    check("8b. blocked still speaks, and names the camera only when the "
+          "camera really is not delivering",
+          voice_line_for(Verdict.BLOCKED, True) == "v_camera_bad"
+          and voice_line_for(Verdict.BLOCKED, False) == "v_not_ready",
+          f"{voice_line_for(Verdict.BLOCKED, True)} / "
+          f"{voice_line_for(Verdict.BLOCKED, False)}")
+    # AND THE CALLER MUST ACTUALLY USE IT. A pure function nobody calls is
+    # the same comment this check exists to replace.
+    _lab_src = (Path(__file__).resolve().parent.parent
+                / "src" / "lsa" / "tools" / "camera_lab.py").read_text(encoding="utf-8")
+    check("8b. camera_lab publishes its verdict through that one function",
+          "voice_line_for(report.verdict, camera_condemned)" in _lab_src
+          and '"v_not_ready",\n' not in _lab_src.split("_publish_verdict")[-1][:3000],
+          "the mapping is inline again" if "voice_line_for(report.verdict"
+          not in _lab_src else "")
 
     # ---------------------------------------------------------------- 9 ------
     print("\n9. silent audio does not block shooting")

@@ -44,6 +44,11 @@ SRV = "src/lsa/introspect/server.py"
 INIT = "src/lsa/introspect/__init__.py"
 GUI = "src/lsa/introspect/gui.py"
 VIEW = "src/lsa/introspect/view.py"
+# The consistent read moved OUT of the endpoint and into the detector on
+# 2026-12-15, so that the side which owns the data copies it -- a process
+# boundary cannot be made coherent by an index comparison on the far side.
+# The fault this anchor injects is the same fault; only its address moved.
+LASER = "src/lsa/detect/laser.py"
 
 # (what is broken, file, old text, new text, text a failing line must contain)
 M = [
@@ -116,8 +121,13 @@ M = [
      "                bg_before = bg",
      "matches the one recomputed here"),
     ("the frame and the score are no longer checked for being the same frame",
-     VIEW, "        if idx0 == idx1:\n            return frame_c, final_c, bg_c, recip_c, idx0, True",
-     "        if True:\n            return frame_c, final_c, bg_c, recip_c, idx0, False",
+     LASER,
+     "            if idx0 == idx1:\n"
+     "                return DetectorSnapshot(frame_c, final_c, bg_c, recip_c,\n"
+     "                                        idx0, True, cand)",
+     "            if False:\n"
+     "                return DetectorSnapshot(frame_c, final_c, bg_c, recip_c,\n"
+     "                                        idx0, True, cand)",
      "the frame did not advance"),
     ("the raw blob list loses the reasons a blob would be dropped",
      VIEW, '                "would_be_dropped_because": drops,',

@@ -2602,6 +2602,252 @@ check("abs((was + self.LAG_STEP * resid) - now)" in _o_src,
       "O9. the CLAMPED warning compares what was actually applied, so it is "
       "not always-on")
 
+# ---------------------------------------------------------------------------
+section("V. what the app persists, the app reads back")
+# 2026-12-14. `AppSettings.save` writes every DetectorParams field through
+# `asdict`, and `_load_ui` restores them BY HAND, one `if key in st.detector`
+# at a time. Eight fields were never added to that list, so the file recorded
+# them and the app ignored them for as long as the file has existed.
+#
+# It cost an hour of a live session: `scale: 0.5` was written to disk, the app
+# relaunched, and `/settings` reported scale effective 1.0 -- so a performance
+# comparison was run between two states that were the same state, and the
+# result was reported to him before the mistake was found.
+#
+# A hand-maintained restore list is RULES E2 exactly: "a guard that names a
+# few flags by hand will be incomplete". This check is the central list the
+# rule asks for, so a field added next year is covered without anyone
+# remembering. Every DetectorParams field must be one of:
+#   * restored into a widget by `_load_ui`, or
+#   * listed in `CameraLab.DETECTOR_SETTINGS_ONLY`, or
+#   * built from something other than the settings file (mode, roi_polygon).
+import ast as _ast
+
+_lab_v = (SRC / "tools" / "camera_lab.py").read_text(encoding="utf-8")
+_laser_v = (SRC / "detect" / "laser.py").read_text(encoding="utf-8")
+
+_fields_v = []
+for _node in _ast.walk(_ast.parse(_laser_v)):
+    if isinstance(_node, _ast.ClassDef) and _node.name == "DetectorParams":
+        for _st in _node.body:
+            if isinstance(_st, _ast.AnnAssign) and isinstance(_st.target, _ast.Name):
+                _fields_v.append(_st.target.id)
+check(len(_fields_v) >= 15,
+      "V1. DetectorParams' fields are readable from its source",
+      f"{len(_fields_v)} found")
+
+# What `_load_ui` restores: the keys it tests for inside the detector block.
+_i = _lab_v.find("spins = {")
+_j = _lab_v.find("for key, widget in (", _i)
+_restore_block = _lab_v[_i:_j if _j > _i else _i + 6000]
+_restored_v = set(re.findall(r'"(\w+)" in st\.detector', _restore_block))
+_restored_v |= set(re.findall(r'"(\w+)":', _restore_block[:_restore_block.find("}")]))
+
+# What it declares as having no control at all.
+_only_v = set()
+for _node in _ast.walk(_ast.parse(_lab_v)):
+    if (isinstance(_node, _ast.Assign) and len(_node.targets) == 1
+            and isinstance(_node.targets[0], _ast.Name)
+            and _node.targets[0].id == "DETECTOR_SETTINGS_ONLY"):
+        _only_v = {e.value for e in _node.value.elts
+                   if isinstance(e, _ast.Constant)}
+check(bool(_only_v),
+      "V2. CameraLab declares which persisted fields have no control",
+      f"{sorted(_only_v)}")
+
+# `mode` and `roi_polygon` are not restored from the box: mode comes from the
+# score-mode control and the polygon is MEASURED by the screen search. Naming
+# them here is deliberate -- an exemption that has to be written down is an
+# exemption somebody can argue with, unlike one that is simply missing.
+_exempt_v = {"mode", "roi_polygon"}
+_unread_v = sorted(set(_fields_v) - _restored_v - _only_v - _exempt_v)
+check(not _unread_v,
+      "V3. every persisted detector field is read back, declared control-less, "
+      "or explicitly exempt",
+      f"written to settings.local.json and never read: {_unread_v}")
+
+# The two that caused it must be restored, by name, so this cannot regress
+# quietly into the "settings only" bucket where nothing would notice.
+#
+# PARSED, NOT GREPPED, and that distinction was earned the hard way. The first
+# version of this check asked whether the STRING `"scale" in st.detector`
+# appeared anywhere in the file. Verifying it by breaking the code on purpose
+# (RULES E3) -- rewriting the line as `if False and "scale" in st.detector:`
+# -- left it green, because the substring was still there. A check that cannot
+# tell live code from dead code is RULES C1 inside the rule checker itself.
+#
+# So: find the real `if` statement, and require its test to BE the membership
+# test and nothing else. A constant-folded guard, a negation or an `and False`
+# all fail, because the test node would no longer be a bare Compare.
+_restore_tests = []
+for _node in _ast.walk(_ast.parse(_lab_v)):
+    if not isinstance(_node, _ast.If):
+        continue
+    _t = _node.test
+    if (isinstance(_t, _ast.Compare) and len(_t.ops) == 1
+            and isinstance(_t.ops[0], _ast.In)
+            and isinstance(_t.left, _ast.Constant)
+            and isinstance(_t.comparators[0], _ast.Attribute)
+            and _t.comparators[0].attr == "detector"):
+        # ... and the body must actually do something with a widget.
+        _does = any(isinstance(c, _ast.Call) for c in _ast.walk(_node))
+        if _does:
+            _restore_tests.append(_t.left.value)
+for _k in ("scale", "roi_margin"):
+    check(_k in _restore_tests,
+          f"V4. {_k} is restored by a live `if` that calls into a widget",
+          f"restored keys found by parsing: {sorted(set(_restore_tests))}")
+
+# 2026-12-14, the same launch: `camera_alive.py` defaulted to index 2 -- the
+# camera's index on the machine it was written on, and nothing at all on the
+# next one. It read zero frames, called a healthy camera WEDGED, and
+# `run_live.ps1` refused a launch that would have worked. RULES A11 broken
+# inside the guard written to protect the camera.
+_alive_v = (ROOT / "tools" / "camera_alive.py").read_text(encoding="utf-8")
+check("else 2" not in _alive_v,
+      "V5. the camera check does not assume an index from another machine")
+check("configured_index" in _alive_v and "def probe" in _alive_v,
+      "V6. it reads the configured index and can probe for a camera that moved")
+
+# The spoken verdict must follow the REPORT, not re-derive the condition.
+# v1.0.2 taught the findings that one faint probe dot is DEGRADED, not a
+# condemnation; the announcement kept asking the raw predicate and said
+# "Camera failed. Do not shoot." over a board reading "USABLE". A spoken line
+# that contradicts the screen is worse than none: it is believed first and
+# cannot be re-read.
+check("camera_condemned" in _lab_v
+      and "report.verdict is Verdict.BLOCKED" in _lab_v,
+      "V7. the spoken camera verdict is gated on the launch actually being "
+      "blocked, not on the raw measurement")
+
+# A saved sound the folder no longer holds must be KEPT, not overwritten with
+# whatever sorts first -- which is a light machine gun, in a pistol trainer.
+check("_shot_sound_unmatched" in _lab_v,
+      "V8. a shot sound that failed to load is remembered rather than "
+      "replaced by the fallback that was shown instead")
+
+# The audio output cannot recover from a renumbered device table by reopening
+# a stream against the old one. 2026-12-14: he fired a magazine into silence.
+_mix_v = (SRC / "audio" / "mixer.py").read_text(encoding="utf-8")
+check("def refresh_device_table" in _mix_v,
+      "V9. there is a way to make PortAudio enumerate the devices again")
+# The GIL switch interval. 194x on the detector under a paint-like load, for
+# 14% of the drawing's throughput -- the measurements are beside the call. A
+# future tidy-up that removes it as "a magic number" would hand back the
+# single largest latency win this app has had, silently, because nothing the
+# suite measures would change: the contention only appears with a real GUI
+# thread running beside a real capture thread.
+_env_v = (SRC / "_env.py").read_text(encoding="utf-8")
+check("setswitchinterval" in _env_v,
+      "V11. Python's GIL switch interval is shortened for the capture loop")
+_m_v = re.search(r"setswitchinterval\(([0-9.e-]+)\)", _env_v)
+check(_m_v is not None and float(_m_v.group(1)) <= 0.0005,
+      "V12. and it is short enough to matter (<= 0.5 ms)",
+      _m_v.group(1) if _m_v else "not found")
+check("1454.79ms" in _env_v and "5715/s" in _env_v,
+      "V13. the number carries its measurement, both sides of the trade "
+      "(RULES C17: a budget whose composition is written beside it)")
+
+check("_reenumerate_audio" in _lab_v and "_audio_reenumerated" in _lab_v,
+      "V10. the app coordinates that refresh across BOTH streams, once per "
+      "outage rather than in a loop")
+
+# ===================================================================== W
+# The measurement tools added 2026-12-15 for the latency work. The property
+# worth locking down is the one that went wrong twice while it was written:
+# A7's "something else may hold the camera" gate must identify a holder by
+# what it RUNS, never by its name.
+print()
+print("W. THE LATENCY TOOLS (A7 by behaviour, A4 rationing, C11)")
+
+_sl_path = ROOT / "tools" / "shot_latency.py"
+check(_sl_path.exists(), "W1. tools/shot_latency.py is present")
+_w_sl = _sl_path.read_text(encoding="utf-8", errors="replace") if _sl_path.exists() else ""
+
+if _sl_path.exists():
+    import importlib.util as _ilu_w
+    _spec_w = _ilu_w.spec_from_file_location("lsa_shot_latency", _sl_path)
+    _mod_w = _ilu_w.module_from_spec(_spec_w)
+    try:
+        _spec_w.loader.exec_module(_mod_w)
+        _loaded_w = True
+    except Exception as _exc_w:                      # pragma: no cover
+        _loaded_w = False
+        check(False, "W2. tools/shot_latency.py imports", repr(_exc_w))
+
+    if _loaded_w:
+        _w_classify = _mod_w.classify_process
+        # THE PATH TRAP. The repository is C:\GitHub\screenplink, so every
+        # interpreter in this tree carries "screenplink" in argv[0]. The first
+        # version of the gate matched that and refused to run on an idle
+        # machine, naming three of this session's own shell helpers. A gate
+        # that fires when nothing is wrong is a gate that gets bypassed.
+        _w_innocent = r'C:\GitHub\screenplink\app\.venv\Scripts\python.exe -c "print(1)"'
+        check(_w_classify(11, "python.exe", _w_innocent, 99) == "bystander",
+              "W2. an interpreter whose PATH says screenplink is NOT a blocker "
+              "(the repository is called that; A11 -- judge by behaviour)",
+              _w_classify(11, "python.exe", _w_innocent, 99))
+        # AND the harder half of the same trap: a harmless script that LIVES
+        # under the screenplink tree, so "screenplink" is in the ARGUMENTS and
+        # not only in argv[0]. Stripping argv[0] cannot save this one -- only
+        # keeping "screenplink" out of APP_MARKERS can. The two mechanisms are
+        # independent, and a check that needs both to break is a check that
+        # barely fails at all, which is C1.
+        _w_under = (r'"C:\Py\python.exe" '
+                    r'C:\GitHub\screenplink\app\tools\read_string.py')
+        check(_w_classify(14, "python.exe", _w_under, 99) == "bystander",
+              "W2b. a harmless script living UNDER the screenplink tree is "
+              "not a blocker either (the marker list must not name the "
+              "repository)",
+              _w_classify(14, "python.exe", _w_under, 99))
+        _w_real = r'"C:\Py\python.exe" tools\camera_lab.py --target'
+        check(_w_classify(12, "python.exe", _w_real, 99) == "blocker",
+              "W3. an interpreter that really is running the app IS a blocker",
+              _w_classify(12, "python.exe", _w_real, 99))
+        check(_w_classify(13, "screenplink.exe", "screenplink.exe --target", 99)
+              == "blocker",
+              "W4. the app itself is a blocker, by process name")
+        check(_w_classify(99, "python.exe", _w_real, 99) == "self",
+              "W5. it does not report ITSELF as a suspect (the first version did)")
+
+    # A4: writes rationed, spaced, counted, and the cache never seeded from a
+    # readback. One CAP_PROP_EXPOSURE write has hung this camera for 272s.
+    check("WRITE_GAP_S" in _w_sl and "0.060" in _w_sl,
+          "W6. control writes are spaced (A4: 60ms between writes)")
+    check("self.skipped" in _w_sl and "control writes:" in _w_sl,
+          "W7. control writes are COUNTED and the count is reported (A4)")
+    check("NEVER seeded from a readback" in _w_sl,
+          "W8. the control cache is not seeded from a readback (A4: this "
+          "camera reports exposure -6.0 while being neither)")
+    check("LADDER_MAX_RUNGS" in _w_sl,
+          "W9. the exposure ladder is BOUNDED (A5/D10)")
+    check("probe(" in _w_sl and "A10" in _w_sl,
+          "W10. it checks the camera is alive before measuring (A10)")
+    check("Key_Escape" in _w_sl,
+          "W11. its fullscreen panel closes on Escape (B6)")
+    check("MANUAL_AE = 1.0" in _w_sl,
+          "W12. manual auto-exposure is 1.0 on MSMF, as controls.py measured "
+          "-- the intuition is backwards and guessing it costs a session")
+
+_pl_path = ROOT / "tools" / "paint_latency.py"
+check(_pl_path.exists(), "W13. tools/paint_latency.py is present")
+_w_pl = _pl_path.read_text(encoding="utf-8", errors="replace") if _pl_path.exists() else ""
+if _pl_path.exists():
+    # C11: it builds a real CameraLab, so it must isolate its outputs BEFORE
+    # importing camera_lab, exactly as every suite that does so must.
+    _w_iso = _w_pl.find("isolate_outputs(")
+    _w_imp = _w_pl.find("camera_lab")
+    check(_w_iso != -1 and (_w_imp == -1 or _w_iso < _w_imp),
+          "W14. paint_latency isolates its outputs BEFORE camera_lab is "
+          "imported (C11: LOG_PATH and RECORDINGS are read at import)")
+    check("capture_factory" in _w_pl and "must never open a real camera" in _w_pl,
+          "W15. the camera is made UNREACHABLE, not merely avoided (A7)")
+    check("_save_settings" in _w_pl and "_schedule_save" in _w_pl,
+          "W16. it cannot write his settings (C11)")
+    check("OFFSCREEN" in _w_pl and "GPU present" in _w_pl,
+          "W17. it states that it measures the CPU compose and NOT the GPU "
+          "present, so the number is not over-read (C6)")
+
 print(f"\n{'=' * 64}")
 if FAILED:
     print(f"FAILED {len(FAILED)} of {CHECKS} rule checks:")

@@ -59,6 +59,11 @@ echo === detector and shot tracker ===
 if errorlevel 1 set FAILED=%FAILED% detector
 echo.
 
+echo === the detector in its own process (starts a real child process) ===
+".venv\Scripts\python.exe" "tests\test_detector_split.py"
+if errorlevel 1 set FAILED=%FAILED% detector_split
+echo.
+
 echo === UI smoke test (renders the target screen to target_screen.png) ===
 ".venv\Scripts\python.exe" "tests\test_ui_smoke.py"
 if errorlevel 1 set FAILED=%FAILED% ui_smoke

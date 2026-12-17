@@ -25,7 +25,8 @@ E, which this mode used until he asked for M, is now free and answered by
 nothing.
 
 NOTHING IS HARD-CODED ABOUT WHICH MODES EXIST. The tiles are whatever
-`modes.registered()` says, minus this mode, ordered by key glyph (digits, then
+`modes.registered()` says, minus this mode, minus screens and minus RETIRED
+drills (see `Mode.retired`), ordered by key glyph (digits, then
 letters, then keyless modes). `test_artwork` once pinned twelve figures by name
 and blocked the thirteenth; a mode added next year gets a tile with no change
 here. A mode with no picture in `menu/` still gets one, drawn as its key glyph
@@ -501,7 +502,8 @@ class Menu(Mode):
         # (2026-10-20). Giving this page a tile is a deliberate choice that
         # needs artwork first; it is reachable with K either way.
         entries = [(cls, key) for cls, key in base.registered()
-                   if cls is not Menu and not getattr(cls, "is_screen", False)]
+                   if cls is not Menu and not getattr(cls, "is_screen", False)
+                   and not getattr(cls, "retired", False)]
         entries.sort(key=lambda e: (e[1] is None, glyph_of_key(e[1]), e[0].name))
         rects = tile_layout(self.playfield(ctx), len(entries) + len(CHROME), ctx.width)
         # ORDER: the player-count tiles, then every drill, then EXIT.

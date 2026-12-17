@@ -386,9 +386,12 @@ class FakeCapture(QObject):
         # compared a number with itself, and the floor sat at whatever the
         # simulated sensor noise maximum was at that exposure (RULES C12).
         if self._noise_until:
-            score = self._detector.last_score
-            if score is not None:
-                self._noise_samples.append(float(score.max()))
+            # THE SAME STATISTIC THE REAL LOOP TAKES. `capture.py` reads
+            # `last_frame_peak`, which `laser.py` sets from `last_score.max()`
+            # two lines after assigning `last_score`, so the value is the same
+            # -- but a stand-in computing it its OWN way is the drift this
+            # comment's own paragraph above is about, one layer down.
+            self._noise_samples.append(float(self._detector.last_frame_peak))
             if now >= self._noise_until:
                 self._noise_until = 0.0
                 samples = np.array(self._noise_samples or [0.0], dtype=np.float32)

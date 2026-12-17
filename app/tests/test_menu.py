@@ -126,10 +126,18 @@ def main() -> int:
     # screen every startup routine photographs, so a twelfth tile costs measurement
     # margin. The complement is asserted below, so this exemption cannot quietly
     # swallow a real drill that stopped getting a tile.
+    # MIRRORS `Menu.slots`, including the RETIRED filter added 2026-12-15 when
+    # Clay Pigeon took key 7 from Static Target. A retired drill stays
+    # registered so its nine mutation faults keep biting, and must therefore
+    # be excluded here exactly as the menu excludes it -- otherwise this suite
+    # demands a tile for a drill the menu will never draw.
     real_modes = [(c, k) for c, k in base.registered()
-                  if c is not Menu and not getattr(c, "is_screen", False)]
+                  if c is not Menu and not getattr(c, "is_screen", False)
+                  and not getattr(c, "retired", False)]
     screen_modes = [(c, k) for c, k in base.registered()
                     if c is not Menu and getattr(c, "is_screen", False)]
+    retired_modes = [(c, k) for c, k in base.registered()
+                     if getattr(c, "retired", False)]
 
     # ------------------------------------------------------------------
     print("\n1. the key: M, registered, unique, and not a key anything else answers")
@@ -990,7 +998,8 @@ def main() -> int:
     slots12 = menu12.slots(ctx12)
     # every mode but the menu and the screens (see section 2: a screen has no tile)
     _drills12 = len([c for c, _k in base.registered()
-                     if c.name != "menu" and not getattr(c, "is_screen", False)])
+                     if c.name != "menu" and not getattr(c, "is_screen", False)
+                     and not getattr(c, "retired", False)])
     check("the menu lays out one tile per drill, plus the chrome tiles (EXIT)",
           len(slots12) == _drills12 + len(menu_mod.CHROME),
           f"{len(slots12)} tiles = {_drills12} drills + {len(menu_mod.CHROME)} chrome")
@@ -1980,10 +1989,10 @@ def main() -> int:
           host18.versus is False and host18.fallback_note == "")
 
     # The flag is a declaration on exactly the four measured drills.
-    check("versus_ready is True on exactly drills 1-9",
+    check("versus_ready is True on exactly the nine drills and the retired one",
           sorted(c.name for c, _k in _m18.registered() if c.versus_ready)
-          == ["advancing", "animated", "ball", "balls", "circles", "image", "popup",
-              "reaction", "static"])
+          == ["advancing", "animated", "ball", "balls", "circles", "clay",
+              "image", "popup", "reaction", "static"])
 
     # The sensitivity learner refuses while EITHER side is moving.
     import types as _t18

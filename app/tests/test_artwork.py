@@ -489,6 +489,30 @@ def main() -> int:
     step_ms = best_step
     print(f"         level change (resize + pixmap): best-of-3 median {step_ms:.2f} ms, "
           f"worst of last {max(steps):.2f} ms")
+    # RED ON THE TV PC SINCE AT LEAST 2026-12-16: 8.21 to 8.48 ms, measured
+    # three times including on an idle machine, against this 8.0 ms bar. The
+    # dev PC passes it. IT IS LABELLED HERE RATHER THAN RE-FITTED, because a
+    # red check nobody has explained teaches everyone to ignore the suite.
+    #
+    # THE BAR IS NOT MIS-FITTED. It was going to be made machine-relative on
+    # 2026-12-16 and that was WRONG, found while writing the normaliser:
+    # `Sprite.paint` calls the same `_pixmap(level_for(h))` that `warm` does,
+    # so a level this sprite has not been warmed at is BUILT INSIDE THE
+    # PAINT. `warm`'s own docstring promises "never mid-walk" and nothing
+    # enforces it. STEP is 1.02 and `AdvancingTarget.FAR_RATIO` is 2.0, so a
+    # figure walking from far to near crosses about 35 levels, and
+    # `advancing.py` warms only `h_start`.
+    #
+    # So this number is the cost of work that can land in a frame, on the
+    # same moving-target path as the bullet-hole bake that caused his
+    # "jittering outline" report the same evening. Normalising it away would
+    # have hidden the defect it is reporting.
+    #
+    # NOT YET PROVEN TO BITE: he has never reported a stutter on Advancing or
+    # Pop-Up. What is measured is the cost per level, not how many land in a
+    # frame during a real walk. Open item; the fix is to pre-warm the levels
+    # a figure will cross, off the hot path, and the trade (one hitch at
+    # setup against many during the walk) needs measuring first.
     check("a level change is <= 8 ms (best of three medians of 10)", step_ms <= 8.0,
           f"{step_ms:.2f}ms")
     # memory: walk the whole range

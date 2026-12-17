@@ -107,9 +107,11 @@ class PopupReveal(SharedReveal):
         return True
 
 
-@register(key=Qt.Key_6)
+@register(key=Qt.Key_7)
 class PopUpFigure(Mode):
     """A figure appears without warning. Measures time to first hit."""
+
+    uses_figures = True        # draws from the targets/ catalogue
 
     name = "popup"
     title = "Pop-Up Target"
@@ -412,6 +414,10 @@ class PopUpFigure(Mode):
         self._marks = Marks()
 
     # -- play -----------------------------------------------------------------
+
+    def begin_now(self, ctx) -> None:
+        """Bring the first figure up immediately. See `Mode.begin_now`."""
+        self.next_at = 0.0
 
     def advance(self, ctx: RenderContext) -> bool:
         if self._reveal is not None:

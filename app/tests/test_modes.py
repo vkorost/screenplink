@@ -14,7 +14,9 @@ import safe_stdio  # noqa: F401  -- a suite's own printer must not crash it
 
 import math
 import os
+import random
 import sys
+import time
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -922,6 +924,21 @@ def main() -> int:
         mode.start(ctx2)
         for _ in range(30):
             mode.advance(ctx2)
+        # A DRILL THAT WAITS BEFORE ITS FIRST TARGET NEEDS THE CLOCK TO MOVE.
+        # The warm-up above advances thirty times at the SAME `now`, which is
+        # enough for a drill that places its target in `start()` and useless
+        # for one that schedules it. Clay Pigeon waits FIRST_THROW_S (2s, his
+        # ruling on 2026-12-16) and the trap sounds before the bird appears,
+        # so without this it was painted with nothing on screen and reported
+        # "0 sampled pixels brighter than the background".
+        if not getattr(mode, "alive", True):
+            _tw = ctx2.now
+            for _ in range(600):
+                if getattr(mode, "alive", True):
+                    break
+                _tw += 1 / 60.0
+                ctx2 = context(now=_tw)
+                mode.advance(ctx2)
         states = [("live", ctx2)]
         # drive it into its other states
         t0 = 50.0
@@ -1691,10 +1708,269 @@ def main() -> int:
     hs.set_mode(_Static(), _full22, players=1)
     check("one player: no second instance, no note",
           hs.versus is False and hs.mode2 is None and hs.fallback_note == "")
-    check("the flag is declared on drills 1-9 and nowhere else (each measured: sections 22, 26 and 35)",
+    check("the flag is declared on every drill (each measured: sections 22, 26, 35 and 22c)",
           sorted(c.name for c, _k in modes.registered() if c.versus_ready)
-          == ["advancing", "animated", "ball", "balls", "circles", "image", "popup",
-              "reaction", "static"])
+          == ["advancing", "animated", "ball", "balls", "circles", "clay",
+              "image", "popup", "reaction", "static"])
+
+    # -- 22c. CLAY PIGEON IN VERSUS, so its versus_ready is earned ------------
+    #
+    # The flag asserts a MEASUREMENT, not an intention. Clay Pigeon was added
+    # 2026-12-15 and declares it because every distance in the drill is a
+    # fraction of `playfield(ctx)` -- but "it should work by construction" is
+    # the kind of claim this project has been wrong about before, so it is
+    # driven here instead. One bird per half, each inside its own half for a
+    # whole flight, which is what he asked for: one clay for a single shooter
+    # and two when there are two.
+    from lsa.modes.clay import ClayPigeon as _Clay22
+    from lsa.modes.ball import EscalatingBall as _Ball22d
+    hc22 = _versus_host(_Clay22)
+    for _side, _idx in (("left", 0), ("right", 1)):
+        _m = hc22.mode if _idx == 0 else hc22.mode2
+        _ctx = hc22._side_ctx(context(now=200.0), _idx)
+        _m.start(_ctx)
+        _field = _m.playfield(_ctx)
+        _pad = _m.r * 1.5
+        _inside, _flew, _worst = True, False, None
+        # 420 frames = 7s. The first bird of a round now waits FIRST_THROW_S
+        # (2s) before it is thrown, so a 120-frame window ended exactly as it
+        # launched and the check read `flew=False`.
+        for _k in range(1, 420):
+            _c = hc22._side_ctx(context(now=200.0 + _k / 60.0), _idx)
+            _m.advance(_c)
+            if _m.alive:
+                _flew = True
+                if not (_field.left() - _pad <= _m.x <= _field.right() + _pad
+                        and _field.top() - _pad <= _m.y <= _field.bottom() + _pad):
+                    _inside = False
+                    _worst = (round(_m.x), round(_m.y))
+        check(f"22c. the {_side} bird flies, and stays inside the {_side} half",
+              _flew and _inside,
+              f"flew={_flew} strayed_to={_worst} field={_field}")
+    check("22c. the two birds are separate objects of the same drill",
+          hc22.mode is not hc22.mode2
+          and type(hc22.mode) is type(hc22.mode2) is _Clay22)
+
+    # -- 22d. WHAT IS DRAWN AND WHAT IS TESTED MUST STAY THE SAME SHAPE ------
+    #
+    # The bird is tested as a CIRCLE of `ring_hit_radius(r)`, as the ball is,
+    # but it is DRAWN as a flattened disc. Flatten it far enough and the app
+    # scores hits on empty screen above and below it: the shooter sees a clean
+    # miss break the bird. That is the same family of complaint as one shot
+    # taking two balls, which he reported on the day this drill was written.
+    #
+    # So the drawn height may not fall far below the tested height. If the
+    # disc is ever flattened further, the hit test has to become elliptical in
+    # the SAME change, and this check is what will say so.
+    _c22d = _Clay22()
+    _c22d._rng.seed(3)
+    _c22d.start(context(now=300.0))
+    _tested = _c22d.ring_hit_radius(_c22d.r)
+    _drawn_h = _c22d.r * _Clay22.SQUASH
+    # THE PREMISE OF THIS CHECK IS GONE, AND THAT IS THE POINT. It used to
+    # read "the drawn disc is at least half as tall as the CIRCLE that is
+    # tested", a floor under a mismatch: the bird was drawn as a flattened
+    # ellipse and tested as a circle, so about 50px of empty screen above
+    # and below it scored. He found it by shooting, 2026-12-16: "the red dot
+    # clearly lands in front of the target and the target registers hit;
+    # that's counterintuitive."
+    #
+    # The hit test is the drawn ellipse now, so the check asserts the
+    # STRONGER thing directly: a shot just outside the drawn disc, across
+    # its short axis, must MISS.
+    _c22e2 = _Clay22()
+    _c22e2._rng.seed(3)
+    _t22d = 300.0
+    _c22e2.start(context(now=_t22d))
+    for _ in range(600):
+        if _c22e2.alive:
+            break
+        _t22d += 1 / 60.0
+        _c22e2.advance(context(now=_t22d))
+    _a22, _b22, _tilt22 = _c22e2._hit_frame(0.0)
+    import math as _m22
+    def _at_frac(f, across=True):
+        d = (_b22 if across else _a22) * f
+        ang = _tilt22 + (_m22.pi / 2 if across else 0.0)
+        return (_c22e2.x + d * _m22.cos(ang), _c22e2.y + d * _m22.sin(ang))
+    _just_out = _c22e2._hit_offset(
+        modes.ShotEvent(*_at_frac(1.25), _t22d, 1), _c22e2.x, _c22e2.y, 0.0)
+    _well_in = _c22e2._hit_offset(
+        modes.ShotEvent(*_at_frac(0.60), _t22d, 1), _c22e2.x, _c22e2.y, 0.0)
+    check("22d. a shot just outside the DRAWN disc across its short axis "
+          "misses, and one inside it hits: the hit test is the shape he sees",
+          _just_out > 1.0 and _well_in < 1.0,
+          f"just outside={_just_out:.2f} (want >1), inside={_well_in:.2f} (want <1); "
+          f"ellipse {_a22:.0f}x{_b22:.0f}px")
+    check("22d. and the tested shape really is flatter than it is wide, "
+          "which a circle never was",
+          _b22 < _a22 * 0.8,
+          f"{_b22:.0f}px across vs {_a22:.0f}px along")
+    check("22d. and the bird is a bit smaller than the ball, as he asked",
+          0.5 < _Clay22.RADIUS_FRAC / _Ball22d.RADIUS_FRAC < 1.0,
+          f"clay {_Clay22.RADIUS_FRAC} vs ball {_Ball22d.RADIUS_FRAC}")
+
+    # -- 22e. THE TRAP RESET IS RANDOM, AND BOTH SOUNDS ARE ITS OWN ---------
+    #
+    # Asked for 2026-12-16: "there must be a random interval of anywhere from
+    # 0.5 seconds to 1.5 seconds between the first Clay Pigeon either shot or
+    # disappearing and the next Clay Pigeon launching", with his own two
+    # sounds for the throw and the break. RAISED BY A SECOND the same
+    # evening, after he shot it, so the band is 1.5 to 2.5 now; the numbers
+    # are pinned here so a drift is a red check rather than a feeling.
+    #
+    # RED WHEN REVERTED: putting the flat RELOAD_S back, or letting either
+    # sound fall back to the ball drills' POP_SOUND it borrowed before.
+    from lsa.audio.mixer import (CLAY_BREAK_SOUND, CLAY_LAUNCH_SOUND,
+                                 Mixer as _Mx22e)
+    _c22e = _Clay22()
+    _c22e._rng.seed(11)
+    _gaps = [_c22e._reload_s() for _ in range(200)]
+    check("22e. every trap reset falls inside the band he asked for",
+          all(_Clay22.RELOAD_MIN_S <= g <= _Clay22.RELOAD_MAX_S for g in _gaps)
+          and (_Clay22.RELOAD_MIN_S, _Clay22.RELOAD_MAX_S) == (1.5, 2.5),
+          f"{min(_gaps):.3f}..{max(_gaps):.3f} over {len(_gaps)} draws")
+    check("22e. and it is RANDOM rather than a constant, which is the whole "
+          "point: a fixed gap is trained against and then the drill measures "
+          "counting",
+          len(set(round(g, 4) for g in _gaps)) > len(_gaps) * 0.9
+          and max(_gaps) - min(_gaps) > 0.8,
+          f"{len(set(round(g,4) for g in _gaps))} distinct values, "
+          f"spread {max(_gaps)-min(_gaps):.3f}")
+
+    # THE FIRST BIRD OF A ROUND MUST NOT COST A RELOAD DRAW. `_reload_s` is
+    # deliberately not called from `_throw`, so a seeded drill still throws
+    # the same first arc -- which `test_mode_speed` reads.
+    # AND IT MUST ACTUALLY FLY BEFORE THE ARCS ARE COMPARED. The first
+    # version of this check read `vx` straight after `start()`, which was
+    # right until `start()` began SCHEDULING a throw instead of making one;
+    # after that it compared two drills that had not thrown, reported
+    # `vx=0.000 t=1.000`, and passed whatever the random stream did. A check
+    # that cannot go red is decoration, and this one printed its own
+    # emptiness in its detail line.
+    def _flown(seed):
+        m = _Clay22()
+        m._rng.seed(seed)
+        t = 400.0
+        m.start(context(now=t))
+        for _ in range(600):
+            if m.alive:
+                return m
+            t += 1 / 60.0
+            m.advance(context(now=t))
+        raise AssertionError("the clay never launched")
+
+    _a, _b = _flown(5), _flown(5)
+    check("22e. a seeded drill still throws the SAME first arc, so adding the "
+          "random reset did not move the drill's random stream",
+          _a.alive and _b.alive and abs(_a.vx) > 1.0
+          and (round(_a.vx, 6), round(_a.duration, 6), _a.pattern)
+          == (round(_b.vx, 6), round(_b.duration, 6), _b.pattern),
+          f"{_a.pattern} vx={_a.vx:.3f} t={_a.duration:.3f} alive={_a.alive}")
+
+    # THE TRAP IS HEARD BEFORE THE BIRD IS SEEN. Asked for 2026-12-16 after
+    # he shot it: "I need to hear the sound first and then see the Clay
+    # Pidgeon fly into my view. Then it would look more realistic."
+    # RED WHEN REVERTED: queuing the cue inside `_throw` again, which makes
+    # the two happen in the same tick.
+    _c22s = _Clay22()
+    _c22s._rng.seed(2)
+    _t22 = 500.0
+    _c22s.start(context(now=_t22))
+    _heard22 = _seen22 = None
+    _cues22 = 0
+    for _ in range(900):
+        _t22 += 1 / 60.0
+        _ctx22s = context(now=_t22)
+        _c22s.advance(_ctx22s)
+        if _c22s.take_sound() == CLAY_LAUNCH_SOUND:
+            _cues22 += 1
+            if _heard22 is None:
+                _heard22 = _t22
+        if _seen22 is None and _c22s.alive:
+            _seen22 = _t22
+        if _heard22 is not None and _seen22 is not None:
+            break
+    check("22e. the trap is HEARD before the bird is SEEN",
+          _heard22 is not None and _seen22 is not None and _heard22 < _seen22,
+          f"heard at {_heard22} / seen at {_seen22}")
+    check("22e. and the lead is the one asked for, not an accident",
+          _seen22 is not None and _heard22 is not None
+          and abs((_seen22 - _heard22) - _Clay22.LAUNCH_LEAD_S) < 0.05,
+          f"lead {(_seen22 or 0) - (_heard22 or 0):.3f}s against "
+          f"{_Clay22.LAUNCH_LEAD_S}")
+    check("22e. the launch sound is queued ONCE per throw",
+          _cues22 == 1, f"{_cues22} cues")
+
+    _out22 = _c22s.shot(modes.ShotEvent(_c22s.x, _c22s.y, _ctx22s.now, 1),
+                        _ctx22s)
+    check("22e. breaking a bird plays HIS break sound, not the ball drills'",
+          _out22.hit and _out22.sound == CLAY_BREAK_SOUND,
+          f"hit={_out22.hit} sound={_out22.sound!r}")
+    check("22e. and both are RESERVED, so the gunshot picker can never draw "
+          "one as an ordinary bang",
+          CLAY_BREAK_SOUND in _Mx22e.RESERVED_FILES.values()
+          and CLAY_LAUNCH_SOUND in _Mx22e.RESERVED_FILES.values(),
+          f"{sorted(k for k, v in _Mx22e.RESERVED_FILES.items() if v in (CLAY_BREAK_SOUND, CLAY_LAUNCH_SOUND))}")
+
+    # -- 22f. THE WHOLE LASER PULSE IS TESTED, NOT ONE INSTANT --------------
+    #
+    # The laser is lit 40-50ms and the detector reports both ends. Testing a
+    # single instant threw that away: measured from a recorded session on
+    # 2026-12-16, the app's tested position sat a median 11 CAMERA pixels
+    # from where the camera actually saw the bird, spread -31 to +26 with no
+    # bias -- about two frames of jitter. A lag cannot remove scatter.
+    #
+    # RED WHEN REVERTED: going back to one `_position_at(shot_age(...))`.
+    _c22f = _Clay22()
+    _c22f._rng.seed(8)
+    _t22f = 600.0
+    _c22f.start(context(now=_t22f))
+    for _ in range(600):
+        if _c22f.alive:
+            break
+        _t22f += 1 / 60.0
+        _c22f.advance(context(now=_t22f))
+    for _ in range(25):
+        _t22f += 1 / 60.0
+        _c22f.advance(context(now=_t22f))
+    _ctx22f = context(now=_t22f + 0.196)
+    _ev22f = modes.ShotEvent(_c22f.x, _c22f.y, _t22f - 0.045, 1, t_end=_t22f)
+    _lo22, _hi22 = _c22f._hit_span(_ev22f, _ctx22f)
+    _p1 = _c22f._position_at(_lo22, _ctx22f)
+    _p2 = _c22f._position_at(_hi22, _ctx22f)
+    _swept = math.hypot(_p2[0] - _p1[0], _p2[1] - _p1[1])
+    check("22f. a 45ms pulse is tested across its whole span, not at a point",
+          _hi22 - _lo22 > 0.05 and _swept > 30.0,
+          f"span {(_hi22-_lo22)*1000:.0f}ms, the bird travels {_swept:.0f}px")
+
+    _a22f, _b22f, _tilt22f = _c22f._hit_frame(0.0)
+    # ALONG the path: a shot that the single-instant test would have missed
+    # now lands, because the bird passed under it while the laser was lit.
+    _along_pt = (_c22f.x + (_a22f + _swept * 0.35) * math.cos(_tilt22f),
+                 _c22f.y + (_a22f + _swept * 0.35) * math.sin(_tilt22f))
+    _ev_along = modes.ShotEvent(_along_pt[0], _along_pt[1], _t22f - 0.045, 2,
+                                t_end=_t22f)
+    _span_off, _, _ = _c22f._best_hit(_ev_along, _ctx22f)
+    _point_off = _c22f._hit_offset(
+        _ev_along, *_c22f._position_at(_c22f.shot_age(_ev_along, _ctx22f), _ctx22f),
+        _c22f.shot_age(_ev_along, _ctx22f))
+    check("22f. the span CATCHES a shot the single instant would have missed, "
+          "along the bird's own path",
+          _span_off < _point_off,
+          f"span {_span_off:.2f} vs single instant {_point_off:.2f}")
+
+    # ACROSS the path: the span must NOT help. This is what keeps the three
+    # false hits the ellipse removed from coming back.
+    _across_pt = (_c22f.x + (_b22f * 2.5) * math.cos(_tilt22f + math.pi / 2),
+                  _c22f.y + (_b22f * 2.5) * math.sin(_tilt22f + math.pi / 2))
+    _ev_across = modes.ShotEvent(_across_pt[0], _across_pt[1], _t22f - 0.045, 3,
+                                 t_end=_t22f)
+    _across_off, _, _ = _c22f._best_hit(_ev_across, _ctx22f)
+    check("22f. ...and it does NOT rescue a shot that was wide of the path, "
+          "so the span cannot undo the elliptical hit shape",
+          _across_off > 1.0,
+          f"offset {_across_off:.2f} (must stay over 1.0)")
 
     # -- both advance, repaints are bounded, occluders concatenate ------------
     ha = _versus_host(EscalatingBall)
@@ -1760,6 +2036,143 @@ def main() -> int:
     # ------------------------------------------------------------------
     print()
     print("23. versus at 4K: divider + scoreline + two sets of targets against the 2% ceiling")
+    # -- 22g. A SETTLED BULLET HOLE IS STAMPED, AND THE STAMP IS THE PICTURE --
+    #
+    # He reported, 2026-12-16: "the ball outline is jittering, the first ball
+    # in the round is OK, the second is jittering". MEASURED on his 3802x2116
+    # television: every time a hole arrived, or its refined position landed,
+    # the layer ALLOCATED a full-screen pixmap (about 32 MB) and redrew every
+    # hole into it inside the frame. 16.95 ms at one hole, 23.42 at seventeen,
+    # 28.34 at thirty-four, against a 16 ms budget. An overrun frame becomes a
+    # JUMP proportional to the target's speed, which is why it showed on the
+    # fast ball and only once he had been shooting.
+    #
+    # Three wrong causes were offered first -- the recorder, background test
+    # suites, the interpreter lock -- because every measurement taken had no
+    # shots landing during it.
+    #
+    # The first stamp attempt was FASTER AND WRONG: a centred sprite blitted
+    # at a rounded position moved 0.18% of pixels by up to 40 of 255. The
+    # subpixel phase is part of the key now. THIS CHECK IS THE ONE THAT SAW
+    # IT, and it was proven red by dropping `fx`/`fy` from the key.
+    from lsa.display.layers import BulletHoles as _BH22g
+    from PySide6.QtGui import QImage as _QI22g, QPainter as _QP22g
+    from PySide6.QtCore import Qt as _Qt22g
+
+    _W22g, _H22g = 1400, 900
+    _ctx22g = context(now=1000.0)
+    _r22g = _BH22g.hole_radius(_ctx22g)
+
+    def _holes22g():
+        lay = _BH22g()
+        _rng = random.Random(7)
+        for _i in range(9):
+            lay.add(_rng.uniform(200, _W22g - 200),
+                    _rng.uniform(200, _H22g - 200), _i + 1, 5)
+        for _hh in lay.holes:
+            _hh.born -= 10.0                     # settled, so it is stamped
+        return lay
+
+    def _render22g(stamped):
+        lay = _holes22g()
+        img = _QI22g(_W22g, _H22g, _QI22g.Format_ARGB32)
+        img.fill(_Qt22g.black)
+        pr = _QP22g(img)
+        pr.setRenderHint(_QP22g.Antialiasing, True)
+        if stamped:
+            lay.paint(pr, _ctx22g)
+        else:                                    # draw each hole directly
+            for _hh in lay.holes:
+                lay._draw_hole(pr, _hh, _r22g, _ctx22g.dark_background, 1.0)
+        pr.end()
+        return img
+
+    _a22g, _b22g = _render22g(False), _render22g(True)
+    _worst22g = 0
+    for _y in range(0, _H22g, 3):
+        for _x in range(0, _W22g, 3):
+            _ca, _cb = _a22g.pixelColor(_x, _y), _b22g.pixelColor(_x, _y)
+            _worst22g = max(_worst22g,
+                            abs(_ca.red() - _cb.red()),
+                            abs(_ca.green() - _cb.green()),
+                            abs(_ca.blue() - _cb.blue()))
+    # THE BAR IS 2, AND IT IS NOT A ROUNDED-DOWN ZERO. The sprite key
+    # quantises the subpixel phase to 1/64 px, so antialias coverage can
+    # differ in the last bit: measured 0 of 255 at 1400x900 and 1 of 255 at
+    # 3840x2160. The fault this check exists to catch -- stamping a centred
+    # sprite at a rounded position, with no phase in the key at all --
+    # measured 40 of 255 and moved 0.18% of pixels, so the bar sits twenty
+    # times below the defect and still refuses it. Proven red at 40.
+    check("22g. a stamped hole is the SAME PICTURE as a directly drawn one",
+          _worst22g <= 2,
+          f"worst channel difference {_worst22g} of 255 over nine holes "
+          f"(bar 2; the fault it catches measured 40)")
+
+    # THE SPRITE MUST NOT CLIP ITS OWN CRACKS. `SPRITE_REACH` is derived in a
+    # comment, and a comment is not a guard: a crack running off the edge of
+    # the pixmap would simply vanish, silently, on some holes and not others.
+    # Checked on the OUTER RING, because a check that skips an edge cannot
+    # report a fault at that edge.
+    _lay22g = _BH22g()
+    _lay22g.add(1000.0, 1000.0, 1, 5)
+    _lay22g.holes[0].born -= 10.0
+    _edge22g = 0
+    for _seed in range(24):
+        _lay22g.holes[0].seed = _seed
+        _lay22g._sprites.clear()
+        _sp22g, _, _ = _lay22g._sprite(_lay22g.holes[0], _r22g, True)
+        _im22g = _sp22g.toImage()
+        for _x in range(_im22g.width()):
+            for _y in (0, _im22g.height() - 1):
+                if _im22g.pixelColor(_x, _y).alpha() > 2:
+                    _edge22g += 1
+        for _y in range(_im22g.height()):
+            for _x in (0, _im22g.width() - 1):
+                if _im22g.pixelColor(_x, _y).alpha() > 2:
+                    _edge22g += 1
+    check("22g. no hole's ink reaches the edge of its own sprite, over 24 "
+          "crack patterns, so nothing is silently clipped",
+          _edge22g == 0,
+          f"{_edge22g} px of ink on an outer ring (sprite {_sp22g.width()}px "
+          f"at r={_r22g:.1f})")
+
+    # AND THE FRAME A HOLE ARRIVES ON MUST NOT COST A WHOLE SCREEN. This is
+    # the regression that caused the report: it is a RATIO against an
+    # ordinary frame, not a wall-clock budget, so a busy machine cannot fail
+    # it (RULES D7) while a rebuilt full screen cannot pass it.
+    _big22g = _QI22g(1920, 1080, _QI22g.Format_RGB32)
+    _lay2 = _BH22g()
+    _rng2 = random.Random(2)
+    for _i in range(17):
+        _lay2.add(_rng2.uniform(200, 1700), _rng2.uniform(200, 880), _i + 1, 5)
+    for _hh in _lay2.holes:
+        _hh.born -= 10.0
+    _c22g = context(now=1000.0)
+
+    def _ms22g():
+        pr = _QP22g(_big22g)
+        pr.setRenderHint(_QP22g.Antialiasing, True)
+        _t0 = time.perf_counter()
+        _lay2.paint(pr, _c22g)
+        _v = (time.perf_counter() - _t0) * 1000.0
+        pr.end()
+        return _v
+
+    for _ in range(4):
+        _ms22g()
+    _steady22g = sorted(_ms22g() for _ in range(9))[4]
+    _moved22g = []
+    for _k in range(5):
+        _h0 = _lay2.holes[_k % 17]
+        _lay2.move(_h0.index, _h0.x + 1.3, _h0.y)
+        _moved22g.append(_ms22g())
+    _moved22g = sorted(_moved22g)[len(_moved22g) // 2]
+    check("22g. the frame a hole MOVES does not cost a redrawn screen "
+          "(no full-screen bake)",
+          _moved22g < max(0.5, _steady22g * 8.0),
+          f"steady {_steady22g:.2f} ms, on a move {_moved22g:.2f} ms "
+          f"(seventeen holes; the old bake was 7x its steady frame)")
+
     from lsa.display.layers import BulletHoles as _BH23
     _LIT23 = 0.02
     _worst23 = (0.0, "")

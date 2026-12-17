@@ -1,6 +1,8 @@
 <img src="media/cover.jpg" width="300" alt="ScreenPlink User Guide cover" align="right">
 
-# ScreenPlink — the User Guide
+# ScreenPlink: the User Guide
+
+**For version 1.1.**
 
 Thirteen chapters on setting the app up and shooting it: what the screen has to
 be, what the app measures before it lets you fire, the nine drills, the
@@ -12,8 +14,10 @@ script, or a file from anywhere else in the repository.
 
 ## Read it as one document
 
-- **[PDF](./ScreenPlink_User_Guide_v01.pdf)** — 31 pages, US Letter, with a table of contents.
-- **[EPUB](./ScreenPlink_User_Guide_v01.epub)** — for e-readers and phones.
+- **[PDF](./ScreenPlink_User_Guide_v1.1.pdf)**, US Letter, with a linked table of contents.
+- **[EPUB](./ScreenPlink_User_Guide_v1.1.epub)**, for e-readers and phones.
+
+Both are built from the chapters below, so all three say the same thing.
 
 ## Read it a chapter at a time
 
@@ -31,7 +35,7 @@ you: a matte, anti-glare monitor, not a glossy panel and not a television.
 | 5 | [The Magazine: Seventeen Rounds](./chapters/05-the-magazine.md) | Why a round is a magazine, and why a miss carries no separate penalty |
 | 6 | [The Score, and the Record Book](./chapters/06-the-score.md) | Score against a perfect shooter, efficiency in points per second, and where bests are kept |
 | 7 | [The Drills: One to Five](./chapters/07-drills-one-to-five.md) | Static targets, the escalating ball, bouncing balls, reaction, clear the board |
-| 8 | [The Drills: Six to Nine, the Figures](./chapters/08-drills-six-to-nine.md) | The fifteen figures, their printed scoring rings, and the filmed soldier |
+| 8 | [The Drills: Six to Nine](./chapters/08-drills-six-to-nine.md) | Clay pigeon on an arc, the fifteen figures and their printed scoring rings, and the filmed soldier |
 | 9 | [Two Players](./chapters/09-two-players.md) | One screen split, a magazine each, and how the round is won |
 | 10 | [Why This Is Family Fun](./chapters/10-family-fun.md) | The case for shooting it with somebody else |
 | 11 | [Every Key](./chapters/11-every-key.md) | The whole keyboard, as the app itself draws it |
@@ -50,8 +54,8 @@ ammunition is in the room.
 
 ```
 README.md                        this page
-ScreenPlink_User_Guide_v01.pdf   the whole guide, 31 pages
-ScreenPlink_User_Guide_v01.epub  the whole guide, for e-readers
+ScreenPlink_User_Guide_v1.1.pdf   the whole guide, US Letter
+ScreenPlink_User_Guide_v1.1.epub  the same, for e-readers
 chapters/                        the thirteen chapters as markdown
 media/                           the screenshots, and the cover
 ```

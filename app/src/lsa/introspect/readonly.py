@@ -144,6 +144,34 @@ DETECTOR_READ = frozenset({
     # a seam tested on neither side is how `Probe.bar()` drifted from
     # `_on_noise_measured` and let the dimmest dot on the table win.
     "_score",
+    # WHICH DETECTOR IS ANSWERING, and what the boundary costs. Reported by
+    # `_detector_state`, so these are reads with a caller like every other
+    # name on this list. They exist because the split's whole justification
+    # is an A/B frame-rate comparison, and a worker that fell back would
+    # otherwise make that comparison A against A with nothing saying so.
+    "detector_kind", "worker_alive", "last_round_trip_ms",
+    # `snapshot` is a READ, and the only one that crosses a process
+    # boundary coherently. It returns the frame, the final score, the
+    # background model and the amplification map AS ONE SET, copied by
+    # whichever side owns them. It replaced four separate reads of
+    # `last_score`, `_bg`, `_recip` and the capture thread's frame with an
+    # index comparison either side -- which could notice an inconsistent
+    # read but never prevent one, and across a process boundary would have
+    # reported four different frames as consistent.
+    #
+    # It takes nothing and cannot change what the detector detects. The
+    # reason `_roi_image` is still refused below and this is not: that one
+    # fills a cache on the OBJECT BEING MEASURED, which is how the exposure
+    # probe came to wedge the camera it was probing.
+    #
+    # BE EXACT ABOUT WHAT IT COSTS, because "writes nothing" was not quite
+    # true and this package may not round anything off. Against an
+    # in-process detector it only copies. Against a worker it posts a
+    # request, and the worker serves it BETWEEN frames -- so it cannot
+    # perturb a frame in flight, but it does land one array copy ahead of
+    # the next frame, and that copy is absent from `process_ms`. The camera
+    # pane asks for the mask at 20 Hz, which is the heaviest this gets.
+    "snapshot",
 })
 # NOT `_roi_image` or `_inside_roi`, although both are reads: each fills a
 # lazy cache on the detector on first use, and an instrument that writes to

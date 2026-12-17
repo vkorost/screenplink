@@ -152,8 +152,17 @@ def main() -> int:
     check("--gate off keeps everything", R.gate_keeps(p05, N, 1.0, gate="off"))
 
     print("\n4. end to end through replay(--from-csv) at scale 0.5, and the report")
+    # min_area PINNED LOW on purpose. This section proves the AMPLIFICATION
+    # gate -- that a blob too small for the local gain is dropped and a bigger
+    # one survives -- and the blob sizes are derived from that slope. The
+    # floor was raised to 43 full-frame px on 2026-12-15 (the phantom shot),
+    # which is above the sizes this slope produces here, so leaving it at the
+    # default would make the FLOOR do the rejecting and the check would pass
+    # while testing nothing. RULES C17: the harness held a copy of the old
+    # default.
     det = dataclasses.asdict(DetectorParams(mode=ScoreMode.CHROMA, scale=0.5,
-                                            threshold=10, min_peak=12))
+                                            threshold=10, min_peak=12,
+                                            min_area=2))
     det["mode"] = ScoreMode.CHROMA.value
     det["roi_polygon"] = None
     yy, xx = np.unravel_index(int(np.argmin(gain)), gain.shape)

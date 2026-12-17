@@ -196,6 +196,22 @@ class CaptureThread(QThread):
 
     PREVIEW_HZ = 20.0
 
+    #: WHICH DETECTOR THIS THREAD RUNS. A class attribute, in the same shape
+    #: and for the same reason as `camera_lab`'s `capture_factory` and
+    #: `audio_factory`: one named seam a launch can substitute, rather than a
+    #: condition threaded through three constructors.
+    #:
+    #: `--detector-process` swaps in `detect.remote.RemoteDetector`, which
+    #: runs the genuine detector in a process of its own so it stops taking
+    #: turns with the GUI thread for the GIL. MEASURED 2026-12-15: a drill
+    #: animating costs the detector 4.2 ms of every frame against a still
+    #: screen, which is 39 fps where the healthy band is 45-60.
+    #:
+    #: IT IS A LAUNCH FLAG AND NEVER A SETTING (RULES D9). A saved value
+    #: outliving the conditions it was chosen under is how `min_frames` sat
+    #: wrong for days; "which process detects" is exactly that kind of value.
+    detector_factory = LaserDetector
+
     def __init__(
         self,
         config: CaptureConfig,
@@ -207,7 +223,15 @@ class CaptureThread(QThread):
         super().__init__(parent)
         self.config = config
         self.preview_width = preview_width
-        self._detector = LaserDetector(detector_params or DetectorParams())
+        det = self.detector_factory(detector_params or DetectorParams())
+        # A detector that runs elsewhere has things to say about itself --
+        # that it came up, what its switch interval is, that it fell back.
+        # The real one has nothing to report and provides no such hook, so
+        # this is a no-op there rather than a branch on which class it is.
+        attach = getattr(det, "attach_log", None)
+        if attach is not None:
+            attach(self.log.emit)
+        self._detector = det
         self._grouper_config = grouper_config or GrouperConfig()
         self._grouper = self._make_grouper()
         self._stats = Stats()
@@ -1204,9 +1228,15 @@ class CaptureThread(QThread):
                         float(max(self._room_chroma or [0.0])), n)
 
             if self._noise_until:
-                score = self._detector.last_score
-                if score is not None:
-                    self._noise_samples.append(float(score.max()))
+                # `last_frame_peak` IS `last_score.max()`. `laser.py` sets
+                # `last_score = detect_on` and `last_frame_peak =
+                # int(detect_on.max())` two lines apart, on the same array,
+                # so this is the same number -- and reading the scalar
+                # instead of reducing 921,600 pixels again takes the only
+                # whole-array read out of the per-frame path. Which also
+                # means the noise floor can be measured with the detector in
+                # another process without shipping an image back for it.
+                self._noise_samples.append(float(self._detector.last_frame_peak))
                 if now >= self._noise_until:
                     self._noise_until = 0.0
                     samples = np.array(self._noise_samples or [0.0], dtype=np.float32)
@@ -1311,6 +1341,15 @@ class CaptureThread(QThread):
         self._close_recording()
         cap.release()
         self._cap = None
+        # A detector with a process behind it gets told to stop here, where
+        # the thread that owns it is ending. The real one has no `close` and
+        # this does nothing.
+        closer = getattr(self._detector, "close", None)
+        if closer is not None:
+            try:
+                closer()
+            except Exception as exc:                     # pragma: no cover
+                self.log.emit(f"detector close: {exc!r}")
 
     # -- preview --------------------------------------------------------------
 

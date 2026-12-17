@@ -37,6 +37,14 @@ from enum import Enum
 import cv2
 import numpy as np
 
+from .._env import opencv_threads
+
+# Cap OpenCV's thread pool the moment the detector is loaded. The default
+# is one worker per logical processor, which on a 64-thread machine put the
+# p95 OVER the 14ms budget for work that 8 threads do in a third of the
+# time. The measurements, and why 8, are in `_env.opencv_threads`.
+CV_THREADS = opencv_threads()
+
 
 class ScoreMode(str, Enum):
     """How to reduce a colour frame to a single laser-likelihood channel."""
@@ -60,7 +68,43 @@ class DetectorParams:
     threshold: int = 60            # on the score image, 0-255
     min_peak: int = 80             # reject dim blobs outright
     blur: int = 3                  # odd kernel; 0 disables. Steadies the centroid.
-    min_area: int = 2              # px, at processing scale
+    # THE FLOOR UNDER THE SIZE GATE. 43 px at processing scale.
+    #
+    # It was 2, which is not a gate at all, and on 2026-12-15 it let a
+    # PHANTOM SHOT through beside a real one. He saw it himself: "one shot
+    # eliminated two bouncing balls that were not very close to each other".
+    # `BouncingBalls.shot` awards the hit to exactly ONE ball, so two balls
+    # popping means the app believed he fired twice -- and the log shows two
+    # reports with the SAME timestamp and the SAME microphone peak, 66 to 176
+    # camera px apart.
+    #
+    # MEASURED, microphone as ground truth, 292 shots in one session:
+    #
+    #     heard (a real trigger pull)   n=280   area p10 371, median 608
+    #     the phantoms                  n=12    area 9..40,  peak 13..16
+    #
+    # A tenfold gap in size with nothing in it. Four of the twelve were
+    # counted as "heard" only because a genuine click fell in the same
+    # window: they are the second half of a double, not a cost of this gate.
+    #
+    # WHY THE EXISTING GUARD DID NOT CATCH IT. `amp_area_per_gain` below asks
+    # for area where the sensitivity map AMPLIFIES, and it was written for
+    # exactly this failure. But it returns `max(min_area, ...)`, so where the
+    # map does not amplify -- N at or near 1, which is most of the screen --
+    # the whole gate fell back to 2 px. The slope was right; the floor under
+    # it was missing. E1: the rule was applied in one place and not the other.
+    #
+    # DERIVATION OF 43, by the same method as the 16 below, so the two are
+    # consistent rather than two tastes. The smallest strong corroborated
+    # shot on record covered 130 px; this project asks a shot for a 3x margin
+    # over its bar everywhere else, so the bar is a third of that: 43. It
+    # rejects every one of the twelve phantoms (the largest covered 40 px)
+    # and loses no shot a click confirmed.
+    #
+    # UNITS: FULL-FRAME pixels, the same as `amp_area_per_gain` below and
+    # the same as the area the log and the csv report.
+    # `amplified_min_area` converts both to processing scale, once.
+    min_area: int = 43             # px, full-frame
     # SIZE EVIDENCE WHERE BRIGHTNESS EVIDENCE HAS BEEN AMPLIFIED.
     #
     # The sensitivity map divides the score by the local relative
@@ -276,10 +320,20 @@ def amplified_min_area(params: "DetectorParams", amplification: float) -> float:
     disagree about what the rule is (RULES C14: test across the seam).
     """
     per = float(params.amp_area_per_gain)
-    if per <= 0.0 or amplification <= 1.0:
-        return float(params.min_area)
     s = params.scale if params.scale < 0.999 else 1.0
-    return max(float(params.min_area), per * (float(amplification) - 1.0) * s * s)
+    # BOTH TERMS ARE FULL-FRAME PIXELS AND BOTH ARE CONVERTED HERE, once.
+    # `min_area` used to be processing-scale while `amp_area_per_gain` was
+    # full-frame, which nothing noticed while the floor was 2: it was too
+    # small to reach. Raising it to 43 on 2026-12-15 made the difference
+    # visible immediately -- at scale 0.5 a processing-scale floor of 43 is
+    # 172 full-frame px and swamps the slope entirely. `test_replay.py`
+    # section 3, which exists to pin exactly this seam, went red and was
+    # right to. Two units for one quantity is the same fault as two
+    # definitions for one rule (RULES C7).
+    if per <= 0.0 or amplification <= 1.0:
+        return float(params.min_area) * s * s
+    return max(float(params.min_area),
+               per * (float(amplification) - 1.0)) * s * s
 
 
 def full_frame_to_working_area(params: "DetectorParams", area: float) -> float:
@@ -301,12 +355,100 @@ def full_frame_to_working_area(params: "DetectorParams", area: float) -> float:
 # min_peak is noise and is not recorded. The per-frame cap bounds both the
 # file and the work, because the capture loop has ~7 ms a frame and crossing
 # ~14 ms halves the frames inside a pulse.
+@dataclass
+class DetectorSnapshot:
+    """One pass's frame and everything derived from it, as ONE value.
+
+    A named value rather than a tuple because it grew: `candidates` was
+    added when the detector moved to another process, and a seventh slot on
+    a tuple is how a caller comes to unpack the wrong thing.
+
+    WHY `candidates` IS IN HERE AT ALL. /score inverts the background
+    update to recover the term the score was actually made with, and the
+    update rate is HALVED on a frame that held a detection -- so the
+    arithmetic needs to know whether this frame held one. It used to read
+    `last_candidates` off the detector afterwards, OUTSIDE the consistent
+    read, which was a hole even in-process (microseconds wide) and a wide
+    one with the detector in another process. It travels with the arrays it
+    describes now, so it cannot come from a different frame.
+    """
+
+    frame: "np.ndarray"
+    score: "np.ndarray"
+    bg: "np.ndarray | None"
+    recip: "np.ndarray | None"
+    frame_index: int
+    consistent: bool
+    candidates: int = 0
+
+
+def score_image(frame: "np.ndarray", mode: "ScoreMode") -> "np.ndarray":
+    """The score image for one frame, by mode. PURE: no detector state.
+
+    Module level because TWO things need it and neither owns it: the
+    detector's own hot path, and the instrument's /score endpoint, which
+    reports the raw chroma beside the amplified one. `readonly.py` already
+    calls the detector's `_score` rather than reimplementing these two
+    lines, for exactly the reason this function now exists -- a seam tested
+    on neither side is how `Probe.bar()` drifted from `_on_noise_measured`.
+
+    With the detector in another process there is a THIRD caller, the
+    proxy standing in for it, and a copy of these lines in the proxy would
+    be a second definition free to drift from the one the hot path uses.
+    """
+    if mode is ScoreMode.GRAY:
+        return cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    b, g, r = cv2.split(frame)
+    if mode is ScoreMode.RED:
+        return r
+    # CHROMA: how much more red than the strongest of the other two channels.
+    # cv2.subtract saturates at 0, so no clipping by hand is needed.
+    return cv2.subtract(r, cv2.max(g, b))
+
+
+def roi_mask(shape: "tuple[int, int]", poly, margin: float,
+             scale: float) -> "np.ndarray | None":
+    """The screen polygon as a mask over a frame of `shape`. PURE, UNCACHED.
+
+    The caching is the caller's, because the two callers cache differently:
+    the detector keys on its own params and the exposure sweep asks once.
+    Same reason as `score_image` -- one definition of the geometry, so the
+    mask the sweep measures through is the mask the detector detects through.
+    """
+    if not poly or len(poly) < 3:
+        return None
+    m = np.zeros(shape, dtype=np.uint8)
+    pts = (np.array(poly, dtype=np.float32) * scale).astype(np.int32)
+    cv2.fillConvexPoly(m, pts, 255)
+    margin = float(margin or 0.0)
+    if margin > 0:
+        # `_inside_roi` requires a blob to sit `margin` px INSIDE the
+        # polygon, so the image form has to be eroded by the same amount
+        # or the two tests would disagree at the edge.
+        r = max(1, int(round(margin * scale)))
+        k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+        m = cv2.erode(m, k)
+    return m
+
+
 REJECT_PEAK_FRACTION = 0.5
 REJECT_ROWS_PER_FRAME = 6
 
 
 class LaserDetector:
     """Finds every credible laser spot in a frame, brightest first."""
+
+    #: WHICH DETECTOR IS RUNNING, as the instrument reports it. Class
+    #: attributes here and an instance attribute on `RemoteDetector`,
+    #: because the one measurement this whole change exists to take is an
+    #: A/B comparison -- and a worker that failed to start falls back with
+    #: one line in a log nobody is reading, turning that comparison into A
+    #: against A with a healthy-looking result.
+    detector_kind = "in-process"
+    worker_alive = False
+    #: There is no boundary to measure here, and None says so rather than
+    #: 0.0, which would read as "measured, and free".
+    last_round_trip_ms = None
 
     def __init__(self, params: DetectorParams | None = None) -> None:
         self.params = (params or DetectorParams()).sanitized()
@@ -369,6 +511,14 @@ class LaserDetector:
         # frame shape changes.
         self._roi_mask: np.ndarray | None = None
         self._roi_mask_key: tuple | None = None
+        # The same polygon as a bounding box, so the pixel chain can be
+        # confined to it. See `_roi_bbox`.
+        self._roi_bbox_cache: tuple[int, int, int, int] | None = None
+        self._roi_bbox_key: tuple | None = None
+        # A full-frame buffer `last_mask` is published through, so the
+        # instrument keeps seeing a whole frame even though the detector
+        # now works on a crop of it.
+        self._mask_full: np.ndarray | None = None
         self._off_peak_outside = 0
         self._off_count_outside = 0
         self._gain: np.ndarray | None = None      # relative sensitivity, 0..1
@@ -400,7 +550,95 @@ class LaserDetector:
             self._roi_path = None    # rebuilt lazily on the next frame
             self._roi_mask = None
             self._roi_mask_key = None
+            self._roi_bbox_cache = None
+            self._roi_bbox_key = None
         self.params = new
+
+    def _binarise(self, score: np.ndarray) -> np.ndarray:
+        """Threshold and close. One definition, two callers.
+
+        It is one method because there are two places that need a binary
+        mask of the same thing -- the detection crop, and the off-screen
+        diagnostic when something bright lands outside the screen -- and
+        two copies of a threshold is how a diagnostic comes to disagree
+        with the thing it is diagnosing.
+        """
+        p = self.params
+        _, mask = cv2.threshold(score, p.threshold, 255, cv2.THRESH_BINARY)
+        if p.close_iter:
+            # A saturated spot can read as a ring in CHROMA mode: the core
+            # blows out all three channels, so it has no chroma at all.
+            # Closing fills it.
+            k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+            mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, k,
+                                    iterations=p.close_iter)
+        return mask
+
+    def _publish_mask(self, mask: np.ndarray, shape: tuple[int, int],
+                      x0: int, y0: int) -> np.ndarray:
+        """`last_mask` as a WHOLE frame, whatever the detector worked on.
+
+        The camera pane and the instrument's score image both read this and
+        both expect frame coordinates. Returning the crop would silently
+        move everything they draw by the crop's origin -- the kind of
+        change that looks right in a suite and wrong on his screen.
+        """
+        h, w = shape
+        if mask.shape[0] == h and mask.shape[1] == w:
+            return mask
+        if (self._mask_full is None or self._mask_full.shape[0] != h
+                or self._mask_full.shape[1] != w):
+            self._mask_full = np.zeros((h, w), np.uint8)
+        else:
+            self._mask_full[:] = 0
+        self._mask_full[y0:y0 + mask.shape[0], x0:x0 + mask.shape[1]] = mask
+        return self._mask_full
+
+    def _roi_bbox(self, shape: tuple[int, int]) -> tuple[int, int, int, int]:
+        """The screen polygon's bounding box in WORKING-frame pixels.
+
+        Returns the whole frame when there is no polygon, so a caller never
+        has to ask whether there is one. Cached on the same key as the mask.
+
+        WHY THIS EXISTS, measured 2026-12-14. The October work confined the
+        LABELLING to the screen, which was the cost that mattered then. The
+        pixel chain in front of it -- threshold, morphology -- still ran on
+        every pixel of the frame, and on that bench the screen is 35% of it.
+        Cropping the chain to this box measured 1.73x median and 1.51x p95
+        against real frames from that camera, with the off-screen diagnostic
+        bit-identical.
+
+        The BOX, not the polygon: an axis-aligned slice is free (a numpy
+        view, no copy), while masking to the polygon would cost a pass over
+        the very pixels it is trying to avoid. The polygon is still applied
+        to the cropped mask, so nothing outside it is ever reported.
+        """
+        h, w = shape
+        poly = self.params.roi_polygon
+        if not poly or len(poly) < 3:
+            return 0, 0, w, h
+        scale = self.params.scale if self.params.scale < 0.999 else 1.0
+        key = (shape, poly, self.params.roi_margin, scale)
+        if self._roi_bbox_cache is not None and self._roi_bbox_key == key:
+            return self._roi_bbox_cache
+        xs = [pt[0] * scale for pt in poly]
+        ys = [pt[1] * scale for pt in poly]
+        # Widen by the blur radius and a couple of pixels. A dot sitting just
+        # inside the polygon is blurred OUTWARD, and clipping that tail would
+        # move its centroid; one pixel of centroid is about 1mm on his screen
+        # and this app is measured in tenths of a millimetre. The margin is
+        # NOT added here -- `_inside_roi` applies it to the centroid, and
+        # shrinking the crop by it as well would clip twice.
+        pad = (self.params.blur or 0) + 2
+        x0 = max(0, int(min(xs)) - pad)
+        y0 = max(0, int(min(ys)) - pad)
+        x1 = min(w, int(max(xs)) + pad + 1)
+        y1 = min(h, int(max(ys)) + pad + 1)
+        if x1 <= x0 or y1 <= y0:          # a degenerate polygon: use it all
+            x0, y0, x1, y1 = 0, 0, w, h
+        self._roi_bbox_cache = (x0, y0, x1, y1)
+        self._roi_bbox_key = key
+        return self._roi_bbox_cache
 
     def _roi_image(self, shape: tuple[int, int]) -> np.ndarray | None:
         """The screen polygon as a mask over the WORKING frame, cached.
@@ -416,17 +654,7 @@ class LaserDetector:
         key = (shape, poly, self.params.roi_margin, scale)
         if self._roi_mask is not None and self._roi_mask_key == key:
             return self._roi_mask
-        m = np.zeros(shape, dtype=np.uint8)
-        pts = (np.array(poly, dtype=np.float32) * scale).astype(np.int32)
-        cv2.fillConvexPoly(m, pts, 255)
-        margin = float(self.params.roi_margin or 0.0)
-        if margin > 0:
-            # `_inside_roi` requires a blob to sit `margin` px INSIDE the
-            # polygon, so the image form has to be eroded by the same amount
-            # or the two tests would disagree at the edge.
-            r = max(1, int(round(margin * scale)))
-            k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
-            m = cv2.erode(m, k)
+        m = roi_mask(shape, poly, self.params.roi_margin, scale)
         self._roi_mask = m
         self._roi_mask_key = key
         return m
@@ -449,17 +677,59 @@ class LaserDetector:
     def reset_background(self) -> None:
         self._bg = None
 
+    # -- one consistent read, for the instrument ------------------------------
+
+    def snapshot(self, frame: "np.ndarray | None") -> "DetectorSnapshot | None":
+        """The frame and everything derived from it, from ONE pass if possible.
+
+        Returns a `DetectorSnapshot`, every array a fresh copy, or None
+        when there is nothing to report yet.
+
+        WHY THE DETECTOR OWNS THIS AND NOT THE ENDPOINT. `last_score`, `_bg`
+        and `_recip` are assigned in one pass of `process()`; reading them
+        from another thread can straddle two passes, which would make the
+        arithmetic in /score fail to add up for a reason that has nothing to
+        do with the detector. The endpoint used to read the four attributes
+        itself and compare `_frame_index` either side. That worked, and it
+        could only ever be a RETRY -- it cannot make the read atomic, only
+        notice that it was not.
+
+        It moved here because the detector may now be in another process,
+        where the answer is genuinely atomic (the worker copies its own
+        state between frames, with nothing in flight). Leaving the read in
+        the endpoint would have meant four independent fetches across a
+        process boundary with an index check that passed anyway -- a
+        structural check staying green over incoherent data, which is
+        precisely how the reverted score-chain crop hid a background model
+        stretched over the wrong frame.
+
+        So: the side that OWNS the data copies it, and says whether the copy
+        holds together. `consistent` is what the endpoint reports.
+        """
+        for _attempt in (0, 1):
+            idx0 = int(self._frame_index)
+            final = self.last_score
+            bg = self._bg
+            recip = self._recip
+            cand = int(self.last_candidates)
+            if frame is None or final is None:
+                return None
+            frame_c = np.array(frame, copy=True)
+            final_c = np.array(final, copy=True)
+            bg_c = None if bg is None else np.array(bg, copy=True)
+            recip_c = None if recip is None else np.array(recip, copy=True)
+            idx1 = int(self._frame_index)
+            if idx0 == idx1:
+                return DetectorSnapshot(frame_c, final_c, bg_c, recip_c,
+                                        idx0, True, cand)
+        return DetectorSnapshot(frame_c, final_c, bg_c, recip_c, idx1,
+                                False, cand)
+
     # -- score image ----------------------------------------------------------
 
     def _score(self, frame: np.ndarray) -> np.ndarray:
-        if self.params.mode is ScoreMode.GRAY:
-            return cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        b, g, r = cv2.split(frame)
-        if self.params.mode is ScoreMode.RED:
-            return r
-        # CHROMA: how much more red than the strongest of the other two channels.
-        # cv2.subtract saturates at 0, so no clipping by hand is needed.
-        return cv2.subtract(r, cv2.max(g, b))
+        """This detector's score image. Pure: see `score_image`."""
+        return score_image(frame, self.params.mode)
 
     def _normalise(self, score: np.ndarray) -> np.ndarray:
         """Divide out the measured sensitivity falloff, if one is known.
@@ -521,13 +791,6 @@ class LaserDetector:
             cv2.convertScaleAbs(self._bg, dst=self._bg8)
             detect_on = cv2.subtract(score, self._bg8)
 
-        _, mask = cv2.threshold(detect_on, p.threshold, 255, cv2.THRESH_BINARY)
-        if p.close_iter:
-            # A saturated spot can read as a ring in CHROMA mode: the core blows
-            # out all three channels, so it has no chroma at all. Closing fills it.
-            k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
-            mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, k, iterations=p.close_iter)
-
         # Blank a few pixels at the frame border. This camera puts a fixed
         # artefact at (0,0) that scores 71-76 in chroma -- brighter than most
         # real hits -- and it was the single brightest thing in an entire
@@ -540,10 +803,6 @@ class LaserDetector:
             detect_on[-b:, :] = 0
             detect_on[:, :b] = 0
             detect_on[:, -b:] = 0
-            mask[:b, :] = 0
-            mask[-b:, :] = 0
-            mask[:, :b] = 0
-            mask[:, -b:] = 0
 
         # Confine the expensive work to the screen, BEFORE doing it.
         #
@@ -563,7 +822,7 @@ class LaserDetector:
         # reported, and measured better than before -- the brightest score
         # anywhere outside the screen, rather than the brightest blob that
         # happened to survive the area and shape filters first.
-        roi = self._roi_image(mask.shape[:2])
+        roi = self._roi_image(detect_on.shape[:2])
         self._off_peak_outside = 0
         self._off_count_outside = 0
         if roi is not None:
@@ -583,22 +842,34 @@ class LaserDetector:
             # all, which is the point -- the common case stays cheap and
             # the diagnostic stays exact for the case it exists to catch.
             if self._off_peak_outside >= p.min_peak:
-                off_mask = cv2.bitwise_and(mask, outside)
+                # The ONLY place the full frame is still binarised, and it
+                # runs just when something outside the screen is already
+                # bright enough to be a blob. In a quiet room it never runs.
+                off_mask = cv2.bitwise_and(self._binarise(detect_on), outside)
                 n_off, _l, st_off, _c = cv2.connectedComponentsWithStats(
                     off_mask, connectivity=8)
                 self._off_count_outside = sum(
                     1 for i in range(1, n_off)
-                    if p.min_area <= int(st_off[i, cv2.CC_STAT_AREA])
-                    <= p.max_area)
-            mask = cv2.bitwise_and(mask, roi)
+                    if amplified_min_area(p, 1.0)
+                    <= int(st_off[i, cv2.CC_STAT_AREA]) <= p.max_area)
+
+        # CONFINE THE PIXEL CHAIN TO THE SCREEN. See `_roi_bbox` for the
+        # measurement. Everything above this line is full-frame because the
+        # off-screen diagnostic needs it to be; everything below works on a
+        # slice, which is a numpy view and costs nothing to take.
+        bx0, by0, bx1, by1 = self._roi_bbox(detect_on.shape[:2])
+        inner = detect_on[by0:by1, bx0:bx1]
+        mask = self._binarise(inner)
+        if roi is not None:
+            mask = cv2.bitwise_and(mask, roi[by0:by1, bx0:bx1])
 
         self.last_score = detect_on
-        self.last_mask = mask
+        self.last_mask = self._publish_mask(mask, detect_on.shape[:2], bx0, by0)
         # Measured on detect_on, not on score, so it is directly comparable
         # with p.threshold -- the number the user is about to be shown it next to.
         self.last_frame_peak = int(detect_on.max()) if detect_on.size else 0
 
-        dets = self._blobs(mask, detect_on, ts, full_w, full_h)
+        dets = self._blobs(mask, inner, ts, full_w, full_h, bx0, by0)
 
         if p.use_background and self._bg is not None:
             # Update on every frame, including frames holding a detection.
@@ -620,7 +891,8 @@ class LaserDetector:
         return dets
 
     def _blobs(
-        self, mask: np.ndarray, score: np.ndarray, ts: float, full_w: int, full_h: int
+        self, mask: np.ndarray, score: np.ndarray, ts: float, full_w: int,
+        full_h: int, off_x: int = 0, off_y: int = 0,
     ) -> list[Detection]:
         p = self.params
         n, labels, stats, cents = cv2.connectedComponentsWithStats(mask, connectivity=8)
@@ -643,12 +915,15 @@ class LaserDetector:
                                  and self._recip.shape[:2] == score.shape[:2])
                  else None)
 
+        # ONE definition of the smallest blob that counts, asked once per
+        # frame rather than per blob.
+        floor_area = amplified_min_area(p, 1.0)
         for i in range(1, n):
             area = int(stats[i, cv2.CC_STAT_AREA])
             x0, y0 = int(stats[i, cv2.CC_STAT_LEFT]), int(stats[i, cv2.CC_STAT_TOP])
             w, h = int(stats[i, cv2.CC_STAT_WIDTH]), int(stats[i, cv2.CC_STAT_HEIGHT])
             big = area > p.max_area
-            if area < p.min_area or big:
+            if area < floor_area or big:
                 admitted = False
                 if big:
                     # Rare (a bloom), so the extra pass over its bbox is cheap.
@@ -750,7 +1025,10 @@ class LaserDetector:
                 core = wts >= p.oversize_core_frac * peak
                 cx = float(xs[core].mean()) + x0
                 cy = float(ys[core].mean()) + y0
-            fx, fy = cx * inv, cy * inv
+            # `off_x/off_y` put the crop back where it came from. They are
+            # added in WORKING-frame units, before `inv` undoes p.scale,
+            # because the crop was taken from the working frame.
+            fx, fy = (cx + off_x) * inv, (cy + off_y) * inv
             if not self._inside_roi(fx, fy):
                 rejected_roi += 1
                 rejects["roi"] += 1

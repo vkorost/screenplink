@@ -486,6 +486,81 @@ answer is to spend less or to decide differently -- never to move the bar**; the
 measurement also showed the two remaining levers were nearly spent, which is a
 fact the next person needs and which only exists because the bar held.
 
+## 24. A program that measures its inputs and not its own output can only guess
+## about half of what it does
+
+This app measured its camera in eleven separate fields: frames read, frames
+dropped, read time, detect time, loop time, frames per second, and more. It
+measured the thing it drew in none.
+
+The bill came in as a bug report that could not be investigated. A user said a
+fast-moving target had developed a jerking outline, and that the first target
+of a round was smooth while the second was not. Three confident causes were
+offered -- a frame recorder that was running, test suites running in the
+background, the interpreter's thread switching -- and all three were wrong, for
+one reason: **there was no number anywhere in the program for how far apart two
+frames were drawn.** Every answer was reasoning from a symptom.
+
+The instrument that settled it is two clock readings and a bounded deque: the
+interval between successive paints, how long a paint takes, and a count of
+gaps longer than the frame timer's own period. It cost nothing and it ended the
+guessing in one reading.
+
+**Then it produced a second lesson immediately, which is the one worth keeping.**
+Every reading taken with that new instrument looked perfect. The fault was
+invisible because the measurements were taken with **nothing being shot** -- and
+the defect only existed once shots had landed. The user's own words were the
+clue that broke it open: *the first target is fine, the second is not* is a
+statement about having shot at the first one, not about speed. **An instrument
+only reports on the state you put the system into. Reproduce the user's state
+before you believe what it tells you**, and read their report for what it says
+about sequence, not just about symptoms.
+
+**And the instrument itself then had to be measured.** A separate check caught
+that summarising those samples on every request cost the detector 1.06 ms
+against its own 1.0 ms budget: the tool built to diagnose a timing fault had
+begun charging the thing it was diagnosing. A diagnostic is part of the system,
+and its cost is part of the system's cost.
+
+---
+
+## 25. A cache that is rebuilt inside the frame is not a cache
+
+Bullet holes accumulate on the screen and must be drawn every frame. Each one
+costs eight antialiased primitives, so they were drawn once into a cached
+full-screen image and that image was blitted thereafter. That is the right
+idea, and it was written after the same costs had already caused one slowdown.
+
+It still overran the frame, in two ways that a steady-state measurement cannot
+see.
+
+**The blit was never free.** The cache was the size of the whole display, so
+every frame paid about 2.8 ms of a 16 ms budget to copy it -- whether one hole
+was on screen or eighty. A cache whose cost does not fall with the thing it is
+caching is only half a cache.
+
+**And the rebuild happened at the worst possible moment.** Whenever the set of
+holes changed -- a new hole, or a refined position arriving for an existing one
+-- the whole display-sized image was reallocated and every hole redrawn into
+it, inside the frame. Measured on a 3802 x 2116 window: 17 ms with one hole on screen,
+23 ms with seventeen, 28 ms with thirty-four. The budget is 16 ms. **The cache
+was cheapest when nothing was happening and most expensive exactly when the
+user was doing the thing the program is for.**
+
+The repair was to cache the unit rather than the result: each hole is drawn
+once into a small image of its own and stamped where it belongs. An ordinary
+frame went from 3.2 ms to 0.17 ms and the rebuild spike disappeared entirely,
+because there is no longer anything big to rebuild.
+
+**One detail of that repair is worth more than the speed.** The first version
+was faster and *wrong*: stamping a small image at a rounded pixel position is
+not the same picture as drawing at the original fractional coordinates, and it
+moved 0.18% of the pixels by up to 40 levels out of 255. Nothing in the program
+would have reported that. The check that caught it compares the optimised
+output against the original path pixel by pixel, and it was proven to fail by
+reintroducing the fault. **An optimisation whose whole claim is "the same thing,
+faster" must be made to prove the first half, not only the second.**
+
 ---
 
 ## The shortest version
@@ -508,3 +583,8 @@ fact the next person needs and which only exists because the bar held.
     never ask "does it fit" with the arithmetic that made it fit.
 14. When a budget's guard fires, spend less. Moving the bar is how a check comes
     to mean nothing.
+15. Measure your own output, not only your inputs, and reproduce the user's
+    state before trusting what the instrument says.
+16. A cache that is rebuilt inside the frame, or whose cost does not fall with
+    the thing it caches, is not a cache. And prove the fast version draws the
+    same picture, pixel for pixel.

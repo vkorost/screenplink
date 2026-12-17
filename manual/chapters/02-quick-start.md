@@ -2,8 +2,9 @@
 
 ## What you need
 
-- **Windows 10 or 11**, and a **matte, anti-glare monitor**. Not a glossy screen
-  and not a television -- see the previous chapter, which is about nothing else.
+- **Windows 10 or 11**, and a **matte, anti-glare screen**. Not a glossy one.
+  A matte television works as well as a matte monitor -- see the previous
+  chapter, which is about nothing else.
 - **A USB webcam that delivers sixty frames a second.** A laser pulse lasts about
   a tenth of a second, so at sixty frames it lands in about six of them and the
   app needs two to agree before it will call a shot. At thirty it lands in three,

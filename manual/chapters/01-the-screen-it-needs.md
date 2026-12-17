@@ -6,14 +6,19 @@ changing a setting or buying a better camera, so it is worth settling before you
 set anything up.
 
 Glossy, semi-gloss and "glass-look" anti-reflective screens are not supported.
-That includes most modern televisions. On those surfaces a laser hit fired from
-an angle is frequently undetectable.
+On those surfaces a laser hit fired from an angle is frequently undetectable.
+
+**It is the finish that decides this, not the kind of device.** Most televisions
+are glossy, which is why a television is usually the wrong answer -- but a matte
+television works exactly as well as a matte monitor, and version 1.1 of this app
+was developed on one. Use the test below rather than the category.
 
 | Display | Works |
 |------------------------------------------------|---------------------------|
 | Matte or anti-glare computer monitor | Yes |
+| Matte or anti-glare television | Yes |
 | Glossy or semi-gloss monitor | No |
-| Glossy television -- most LCD, QLED and OLED sets | No |
+| Glossy television, which is most sets | No |
 | Projector and screen | Not in version 1 |
 
 A projector is the one entry on that list that is not about gloss. A projection
@@ -50,10 +55,14 @@ shot, and no fixed camera position can follow it.
 | Display | Finish | Result |
 |---------------------------------|----------------------|---------------------------------|
 | Dell UltraSharp U4320Q, 43-inch 4K | Matte | Hits visible at every angle tried |
+| Samsung S95H, 77-inch QD-OLED television | Matte, anti-glare | 98 percent of trigger pulls detected; calibration good to about a millimetre |
 | Samsung 75-inch QLED, 2019 Q7 series | Glossy, anti-reflective | Sometimes visible head-on, mostly invisible at an angle |
 
-The Dell is the screen this app was built and measured on. Everything in this
-guide -- every threshold, every timing, every number -- came off it.
+The Dell is the screen version 1.0 was built and measured on. The Samsung S95H
+is where version 1.1 was developed, and it is the reason the table above now
+separates a matte television from a glossy one: the two Samsungs in that list
+are both televisions and they behave completely differently. **The finish is
+the whole story.**
 
 ## Why no other app asks this of you
 

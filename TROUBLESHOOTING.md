@@ -203,7 +203,8 @@ curl -s http://127.0.0.1:8777/health
 
 | Route | Answers |
 |---|---|
-| `/state` | effective parameters, the floor beside the bar it produced, the gain map, mapping error, what owns the screen, fps, control writes |
+| `/state` | effective parameters, the floor beside the bar it produced, the gain map, mapping error, what owns the screen, fps, control writes, how evenly the app is painting, and which detector is running |
+| `/screen.png` | the target window as a picture, at native size. A read: no key, no routine, and the window is not raised, so it cannot steal focus from somebody shooting |
 | `/settings` | effective / saved-on-disk / code default, side by side, which is how a setting silently beating a code default gets caught |
 | `/score` | the detector's arithmetic as numbers, plus **every blob above threshold before any filter**, each with the reasons it would be dropped |
 | `/shots` | recent detections with their per-frame evidence |
@@ -299,6 +300,40 @@ on-screen readout rather than leaving you to guess.
   round. Ten rounds per repeat would put the magazine at its ceiling from one
   lean on the keyboard.
 
+## A moving target jerks or stutters, and it gets worse as you shoot
+
+The targets move by elapsed time, so a frame that takes too long does not slow
+the target down -- it makes it **jump**. The faster the target, the bigger the
+jump, which is why this shows on a fast drill and not a slow one. If it is
+clean at the start of a round and worse later, the cost is something that
+accumulates while you shoot, and on this app that means the bullet holes on
+screen.
+
+Ask the app rather than guessing. `GET /state` reports a `paint` block:
+
+```
+interval_median_ms   how far apart two frames were drawn
+interval_p95_ms      and the slow tail
+nominal_ms           what the frame timer asked for
+paint_median_ms      how long one frame took to draw
+stutters             how many of the last 240 gaps were long enough to show
+```
+
+`interval_median_ms` well above `nominal_ms`, or a non-zero `stutters`, is the
+program failing to keep its own schedule. A `paint_median_ms` close to
+`nominal_ms` means it is doing too much work per frame.
+
+**Take that reading while you are actually shooting.** Every measurement of
+this taken on an idle screen looked perfect, because the defect that caused
+this section only existed once shots had landed.
+
+Two things that are *not* the cause, both checked: the frame recorder is only
+running if you passed `--record`, and the display itself is not involved -- a
+television's own processing adds latency, not stutter. If the cursor drags on
+your desktop, that is a different problem.
+
+---
+
 ## Shots on a MOVING target score, but only on its leading edge
 
 The symptom is specific and worth recognising: clean hits on the side the
@@ -329,6 +364,21 @@ A sanity check that costs nothing: a mapping error moves shots sideways as well
 as along the direction of travel. If the cross-track error is centred on zero
 and only the along-track error is biased, the mapping is fine and the clock is
 not.
+
+**A television needs a much larger allowance than a monitor, and version 1.0's
+ceiling was too low to reach it.** A set with its own processing chain adds
+real time between the program drawing a frame and the panel showing it. On the
+monitor this was developed against the allowance settles near 100 ms; on a
+77-inch QD-OLED it settled near 180. The ceiling that clamps the learned value
+was 150 ms in 1.0, so on that television the app could never learn its way out
+of the symptom above, and the symptom got *better* without going away. If your
+shots still land behind a fast target after a few magazines, that ceiling is
+the first thing to suspect.
+
+**And do not derive this from your own aim.** A residual cannot tell "the clock
+is late" from "the shooter leads the target", and shooting one-handed and
+two-handed in the same session makes it worse. Read the self test's figure,
+which has no shooter in it.
 
 ---
 

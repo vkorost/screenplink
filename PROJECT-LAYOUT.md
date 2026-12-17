@@ -37,11 +37,12 @@ test that imports it in a subprocess and fails if Qt appears.
 
 | Package | What it owns |
 |---|---|
-| **`detect/`** | `laser.py`: the detector. Scores every frame as red minus the strongest of green and blue, finds blobs, tracks them across frames, and decides what is a shot. One file, because it is the hot path: it has about 14 ms per frame before 60 fps becomes 30. |
+| **`detect/`** | `laser.py`: the detector. Scores every frame as red minus the strongest of green and blue, finds blobs, tracks them across frames, and decides what is a shot. It is the hot path: about 14 ms per frame before 60 fps becomes 30. Beside it, and only used when `--detector-process` is passed, `wire.py` (the one definition of a frame's result as bytes), `worker.py` (a child process running the genuine detector, unmodified) and `remote.py` (the proxy the app talks to instead). Off by default. |
 | **`camera/`** | Opening the device and keeping it alive. `capture.py` is the capture thread, `controls.py` the exposure/gain writes (rationed: this camera has hung for minutes on one write), `devices.py` enumerates and flags virtual cameras, `evidence.py` the per-frame ring buffer that makes a shot explainable afterwards. |
 | **`calibrate/`** | Working out where the screen is and which pixel a dot maps to. `pattern.py` photographs markers the app draws, `mapping.py` fits the homography plus radial term and holds the learned sensitivity map, `screen.py` the flash-based screen search, `align.py` the drift correction, `flash.py` the full-screen flash window. |
 | **`display/`** | Everything on the target screen. `window.py` is the fullscreen window, `scene.py` composites layers, `layers.py` holds the HUD, prompts and verdict board, `splash.py` the startup art, `foreground.py` the Windows dance that makes the window actually take the screen, `winowner.py` names whatever is covering it, `power.py` asks Windows whether the monitor is actually powered so a blind lens and a sleeping screen can be told apart. |
-| **`modes/`** | The drills, one module each, plus `base.py` for what they share, `menu.py` for the shoot-to-select menu, `magazine.py`, `efficiency.py` for the score, `versus.py` and `split.py` for two players, `sprite.py` for the figure artwork. A drill is a `Layer` with one extra hook, so nothing else in the app knows modes exist. |
+| **`modes/`** | The drills, one module each, plus `base.py` for what they share, `menu.py` for the shoot-to-select menu, `magazine.py`, `efficiency.py` for the score, `versus.py` and `split.py` for two players, `sprite.py` for the figure artwork.
+`clay.py` is the clay pigeon added in 1.1; `static.py` is retired rather than deleted, so the mutation faults that point at it keep covering the figure drills. A drill is a `Layer` with one extra hook, so nothing else in the app knows modes exist. |
 | **`audio/`** | `mixer.py` plays, `listener.py` hears the gun through the camera's microphone, `voice.py` speaks, `bang.py` and `fall_sounds.py` choose which sample. |
 | **`artwork/`** | Loading pictures and making them safe to draw: `load.py` forces true grey, `ceiling.py` derives the brightness cap from the darkest supplied figure, `zones.py` and `rings.py` extract scoring rings from the ink, `catalog.py` is the cast, `assets.py` is **the one place that says where every asset folder is**. |
 | **`introspect/`** | An in-process HTTP server (off by default) that answers what the app is measuring right now. Read-only by construction: the capture thread's write methods are booby-trapped in tests to prove no route can reach them. |
@@ -51,7 +52,7 @@ test that imports it in a subprocess and fails if Qt appears.
 
 ### `app/tests/`: 58 files
 
-Thirty-four suites plus six **mutation runners** and the helpers they share. No
+Thirty-five suites plus six **mutation runners** and the helpers they share. No
 suite needs a camera or a display. The mutation runners put known faults back
 into the code and fail the build unless the check written for each one goes red,
 a check that cannot fail is not a check, and this project has shipped several.

@@ -14,10 +14,12 @@ side, and the section below explains why.
 
 Everything here is about kit you own. None of it is a setting, and none of it can
 be worked around in software — so it is worth checking first rather than after a
-161 MB download.
+232 MB download.
 
-**1. A matte, anti-glare monitor.**
-Not a glossy screen, and not a television. A glossy panel reflects the laser away
+**1. A matte, anti-glare screen.**
+Not a glossy one. The category of the device does not decide this -- a matte
+television works and a glossy monitor does not -- so apply the test below to
+whatever you have. A glossy panel reflects the laser away
 from the camera the moment you shoot it from an angle, and no camera position can
 recover it. *To check in ten seconds: switch the screen off and stand with a lamp
 or a window behind you. A sharp mirror image is glossy. A blurred, diffuse glow is
@@ -61,8 +63,9 @@ direction changes with every shot position, so no fixed camera can follow it.
 | Display | Works |
 |---|---|
 | Matte / anti-glare computer monitor | Yes |
+| Matte / anti-glare television | Yes |
 | Glossy or semi-gloss monitor | No |
-| Glossy TV — most LCD, QLED and OLED sets | No |
+| Glossy television, which is most sets | No |
 | Projector and screen | Not in version 1 |
 
 The projector is the one entry there that is not about gloss. A projection screen
@@ -76,10 +79,18 @@ Besides the reflection test above, the specification will tell you: "anti-glare"
 "matte" or "3H anti-glare coating" is what you want, and "glossy", "glare type" or
 "anti-reflection glass" is what you do not.
 
-Tested: a Dell UltraSharp U4320Q (43", matte) — hits visible at every angle tried,
-and the screen everything in this app was measured on. A Samsung 75" QLED (2019
-Q7 series, glossy anti-reflective) — sometimes visible head-on, mostly invisible
-at an angle.
+Tested, and these are measurements rather than opinions:
+
+- **Dell UltraSharp U4320Q** (43", matte monitor). Hits visible at every angle
+  tried. Everything in version 1.0 was measured on it.
+- **Samsung S95H** (77", matte anti-glare QD-OLED television). Version 1.1 was
+  developed and tested on it: 98% of trigger pulls detected over a session, and
+  a calibration good to about a millimetre. **A television is not disqualified
+  by being a television.** This one has a matte coating and behaves like a matte
+  monitor.
+- **Samsung 75" QLED** (2019 Q7 series, glossy anti-reflective). Sometimes
+  visible head-on, mostly invisible at an angle. This is what a glossy screen
+  does, and no camera placement fixes it.
 
 **Keep the folder together.** `screenplink.exe` is only about 6 MB because it is
 a launcher — everything it needs (Python, Qt, OpenCV, the artwork, the sounds)
@@ -137,8 +148,8 @@ unplug it and plug it back in.
 
 ```
 1 Static Targets    2 Escalating Ball   3 Bouncing Balls
-4 Reaction          5 Clear The Board   6 Pop-Up Target
-7 Static Target     8 Moving Target     9 Animated Target
+4 Reaction          5 Clear The Board   6 Clay Pigeon
+7 Pop-Up Target     8 Moving Target     9 Animated Target
 ```
 
 **M** opens the menu, which you can shoot or click. **O** and **T** switch

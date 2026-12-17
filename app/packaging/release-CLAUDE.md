@@ -374,8 +374,8 @@ has to stay in front of the monitor the camera watches.
 
 ```
 1 Static Targets    2 Escalating Ball   3 Bouncing Balls
-4 Reaction          5 Clear The Board   6 Pop-Up Target
-7 Static Target     8 Moving Target     9 Animated Target
+4 Reaction          5 Clear The Board   6 Clay Pigeon
+7 Pop-Up Target     8 Moving Target     9 Animated Target
 M menu       O one player     T two players     C self check
 E erase holes        G re-measure the mapping   X re-measure the exposure
 S stats      L signal meter   0 show/hide the information layers

@@ -34,7 +34,7 @@ started in that folder finds the tools by itself:
 | Tool | Route | Answers |
 |---|---|---|
 | `health` | `GET /health` | alive, uptime, whether a camera is open, what this server has cost |
-| `state` | `GET /state` | mode, layers, floor, bar, exposure, gain map, mapping error, screen ownership, fps, control writes, what the Director is running |
+| `state` | `GET /state` | mode, layers, floor, bar, exposure, gain map, mapping error, screen ownership, fps, control writes, what the Director is running, **how evenly the app is painting**, and which detector is running |
 | `settings` | `GET /settings` | effective beside saved beside code default |
 | `frame` | `GET /frame` | the latest camera frame, lossless PNG |
 | `frame_measurements` | `GET /frame.json` | its measurements without the image |
@@ -42,6 +42,7 @@ started in that folder finds the tools by itself:
 | `score_png` | `GET /score.png` | that map as a picture. 8 bit, so it clips and rounds: for a quick look, never for an answer |
 | `shots` | `GET /shots` | the last N detections with per-frame evidence |
 | `drawn` | `GET /drawn` | what is painted, where, in screen AND camera coordinates, with its red excess |
+| `screen_png` | `GET /screen.png` | the target window itself, as a picture, at native size. The same grab `drawn` measures. A read: no key, no routine, no control write, and the window is not raised, so it cannot take focus from somebody shooting |
 | `press_key` | `POST /key` | one key to the target window, no focus stolen |
 | `click` | `POST /click` | one left click at those screen pixels, no focus stolen |
 

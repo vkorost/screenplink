@@ -6,7 +6,7 @@ You shoot your own monitor with either a laser training pistol or with your own 
 monitor (instead of watching you), the app figures out which pixel you hit, punches a bullet hole there and
 plays the shot. Targets fall, scores count, the gun's magazine runs dry.
 
-Full source code included with the build. Free, offline, no account, no ads. Version 1.0 works on Windows only. Feel free to clone and make it work for Mac if you feel like it.
+Full source code included with the build. Free, offline, no account, no ads. Version 1.1 works on Windows only. Feel free to clone and make it work for Mac if you feel like it.
 
 **Three places I think this belongs.** A man cave or a games room, obviously.
 But also a **gun shop**, where a corner of the floor lets a customer put real
@@ -35,7 +35,7 @@ monitor, a Windows PC and a webcam that does 60 fps.
 
 <p align="center">
   <a href="https://github.com/vkorost/screenplink/releases/latest"><b>&#11015;&nbsp; Download for Windows</b></a>
-  &nbsp;&nbsp;v1.0.2, 231&nbsp;MB, no Python needed
+  &nbsp;&nbsp;v1.1.0, 232&nbsp;MB, no Python needed
 </p>
 
 <p align="center"><i>The trailer is what it is. The second one is the physics:
@@ -57,8 +57,12 @@ Find me here: **[linktr.ee/vkorost](https://linktr.ee/vkorost)**
 ## What you get
 
 - **Nine drills.** Static targets, an escalating ball, bouncing balls, reaction,
-  clear the board, pop-up figures, a held figure, a figure that walks in and back
-  out, and a soldier who takes hits and drops.
+  clear the board, **clay pigeon**, pop-up figures, a figure that walks in and
+  back out, and a soldier who takes hits and drops.
+- **Clay pigeon, new in 1.1.** A disc is thrown from the left, the right or
+  either bottom corner, with a low crossing throw about one in five. Break it
+  before it lands. It speeds up every time you hit one, and in two-player mode
+  there are two birds in the air.
 - **Fifteen figures** with scoring rings printed on them, and a fall for each.
 - **A magazine, set to yours.** Seventeen by default; the up and down arrows set
   it to anything from 6 to 30 and the app remembers it, so you train against the
@@ -100,17 +104,31 @@ I am sharing it in case a few other people find it useful.
 
 | | |
 |---|---|
-| **A matte monitor** | Anti-glare, not glossy, not a TV. This one is not negotiable. See the physics below |
+| **A matte screen** | Anti-glare, not glossy. A matte television works and a glossy monitor does not, so test the screen rather than the category. This one is not negotiable. See the physics below |
 | **A webcam** | Anything that does 60 fps. It goes *beside* the monitor, angled at it, not downrange |
 | **A laser trainer** | Any visible red (650 nm) cartridge or trainer pistol. Two work at once |
 
-### One setup, honestly
+### Two setups, honestly
 
-All of this was built and measured against exactly one rig: a Dell U4320Q
+Version 1.0 was built and measured against exactly one rig: a Dell U4320Q
 (42.5″ 4K, matte) watched by a Razer Kiyo Pro, shot with two LaserLyte LT-TTL
-trainers. Nothing is hard-coded to any of it, and the app measures your camera
-and your room rather than assuming mine. But one monitor and one webcam is one
-monitor and one webcam. Your camera may report its exposure differently, your
+trainers.
+
+Version 1.1 added a second, and it was worth more than any feature. A **Samsung
+S95H** (77″ matte QD-OLED **television**) driven by a markedly slower PC, same
+camera, same trainers. It measured 98% of trigger pulls detected and calibration
+good to about a millimetre, so a television is not disqualified by being a
+television, only by being glossy.
+
+**The slower machine is the part worth repeating.** Several costs that the first
+PC absorbed with no visible symptom were large enough on the second to overrun a
+frame, and they showed up as stuttering targets and as shots landing behind a
+target that was clearly hit. Nothing was wrong that the first machine could see.
+Most of what is in 1.1 came out of that.
+
+Nothing is hard-coded to either rig, and the app measures your camera and your
+room rather than assuming mine. But two screens and one webcam is still two
+screens and one webcam. Your camera may report its exposure differently, your
 panel may scatter the dot differently, and you may meet something I never did.
 
 That is what [TROUBLESHOOTING.md](TROUBLESHOOTING.md) is for. It is written from
@@ -185,8 +203,8 @@ worked: giving an agent an instrument instead of a log, making tests that can
 actually fail, and gating the word "ready". It links everything else worth
 reading.
 
-The file underneath it is **[Lessons learned](LESSONS-LEARNED.md)**: twenty
-findings, each with the measurement that caused it.
+The file underneath it is **[Lessons learned](LESSONS-LEARNED.md)**:
+twenty-five findings, each with the measurement that caused it.
 
 I am putting it in front of you because almost none of it is about lasers. It is
 about the things that go wrong when a program has to measure the physical world
@@ -217,7 +235,7 @@ find. There is nothing personal in that file and nothing specific to my setup.
 | 🔧 **[Troubleshooting](TROUBLESHOOTING.md)** | When the app does not work. Start at the top: the most common fault is not in this app at all |
 | 🗺️ **[Project layout](PROJECT-LAYOUT.md)** | Every folder, for anyone changing the code |
 | 🤖 **[Built with Claude Code](BUILT-WITH-CLAUDE.md)** | How an agent developed and debugged a program that measures the physical world, when it cannot see the monitor or pull the trigger. The index to everything below |
-| 🧭 **[Lessons learned](LESSONS-LEARNED.md)** | Twenty things this project got wrong and what each one cost. Mostly not about lasers: measuring the wrong quantity, checks that could not fail, a cleanup that only worked by accident, a note that stopped being true |
+| 🧭 **[Lessons learned](LESSONS-LEARNED.md)** | Twenty-five things this project got wrong and what each one cost. Mostly not about lasers: measuring the wrong quantity, checks that could not fail, a cleanup that only worked by accident, a note that stopped being true |
 | 🤖 **[Asking the app what it sees](MCP.md)** | The app answers questions about itself while it runs, over MCP or plain HTTP: what the detector scored, what is painted, what it measured and why. Measurements, never conclusions |
 | 📕 **[Laser Training for Home Shooters][book]** | A Q4 2026 book on the laser dry-fire category: the apps, the targets, the sensors, the scoring and the failure modes. Built from a few AI deep-research reports over vendor documentation and owner reports, with nothing in it bought or borrowed. It is not about this project. It is a survey of dry laser shooting that I built for myself, to understand the landscape and to check whether what I was about to build already existed in some shape or form |
 

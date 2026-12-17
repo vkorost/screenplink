@@ -9,8 +9,8 @@ you are doing something similar.
 
 | | |
 |---|---|
-| 🧭 **[Lessons learned](LESSONS-LEARNED.md)** | Twenty findings, each with the measurement that produced it. The most useful file here, and mostly not about lasers |
-| 🤖 **[Asking the app what it sees](MCP.md)** | The in-process MCP server: eleven tools, what they return, and why they return measurements rather than the app's opinion |
+| 🧭 **[Lessons learned](LESSONS-LEARNED.md)** | Twenty-five findings, each with the measurement that produced it. The most useful file here, and mostly not about lasers |
+| 🤖 **[Asking the app what it sees](MCP.md)** | The in-process MCP server: twelve tools, what they return, and why they return measurements rather than the app's opinion |
 | 🔧 **[Troubleshooting](TROUBLESHOOTING.md)** | What the app measures about itself, field by field. This is also the file an agent reads when something is wrong |
 | 🗺️ **[Project layout](PROJECT-LAYOUT.md)** | Every folder, and which test suites cover it |
 | 📖 **[User guide](manual/README.md)** | Thirteen chapters, written for the person holding the pistol rather than the one reading the code |

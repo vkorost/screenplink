@@ -23,12 +23,13 @@ Both are built from the chapters below, so all three say the same thing.
 
 **Start with chapter 1.** The screen is the one requirement that cannot be
 worked around in software, and it decides whether any of the rest will work for
-you: a matte, anti-glare monitor, not a glossy panel and not a television.
+you: a matte, anti-glare screen. A matte television works as well as a matte
+monitor; a glossy panel of any kind does not.
 
 | | Chapter | What it covers |
 |---|---|---|
 | 0 | [What ScreenPlink Is](./chapters/00-what-it-is.md) | What the app does, and why every single thing on screen is dim grey |
-| 1 | [The Screen It Needs](./chapters/01-the-screen-it-needs.md) | **Read this first.** Matte only, and why a glossy screen cannot be fixed in software |
+| 1 | [The Screen It Needs](./chapters/01-the-screen-it-needs.md) | **Read this first.** Matte only -- monitor or television -- and why a glossy screen cannot be fixed in software |
 | 2 | [Quick Start](./chapters/02-quick-start.md) | The three things you need, and the first run in order |
 | 3 | [What the App Does Before It Lets You Shoot](./chapters/03-before-you-shoot.md) | The half minute of self-measurement at launch, and what each step is for |
 | 4 | [The Menu, and Moving Between Drills](./chapters/04-the-menu.md) | The shoot-at-it menu, and the keys that bypass it |

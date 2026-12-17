@@ -113,7 +113,7 @@ case: it earns nothing, it spends its round, and that is the whole of its cost.
 | Drill | Points for a hit |
 |------------------------------------------|---------------------------------------------|
 | Static Targets, and the figure drills | The ring it landed in: 10, 9, 8 or 7 |
-| Escalating Ball, Bouncing Balls | The level the ball had reached |
+| Escalating Ball, Bouncing Balls, Clay Pigeon | The level the target had reached |
 | Clear The Board | 1 per circle |
 | Reaction | 10 for a quarter of a second, falling to 1 past a second and a half |
 | Animated Target | 10 for any hit; there are no rings printed on him to grade |

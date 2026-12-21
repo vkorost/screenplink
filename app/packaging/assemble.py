@@ -105,12 +105,18 @@ def check_no_leaks() -> list[str]:
 
     # His measured state. A shipped calibration is wrong for every other
     # camera and would be silently believed.
-    for name in ("settings.local.json", "calibration.json"):
+    # display.json joined these on 2026-12-20. It is what THIS machine's
+    # display reported -- its model name, its pixel grid, its physical size
+    # -- measured at startup by `display/panel.py`. Shipping it would hand a
+    # stranger his television as though it were theirs, and the app would
+    # then recognise the identity, decide the display was "unchanged", and
+    # never measure their own. The same reasoning as the two beside it.
+    for name in ("settings.local.json", "calibration.json", "display.json"):
         hit = list(OUT.rglob(name))
         if hit:
             refuse(f"{name} is HIS, measured on his camera in his room, and "
                    f"would be trusted on a machine it means nothing about: {hit}")
-    checked.append("no settings.local.json or calibration.json")
+    checked.append("no settings.local.json, calibration.json or display.json")
 
     # The tests SHIP (he asked for them), but they belong in source/, not
     # inside the frozen bundle: _internal is what the exe imports from, and a

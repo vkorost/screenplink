@@ -246,6 +246,18 @@ LOG_PATH = Path(os.environ.get("LSA_LOG") or (LOG_DIR / "camera_lab.log"))
 SETTINGS_PATH = Path(os.environ.get("LSA_SETTINGS")
                      or (CONFIG_DIR / "settings.local.json"))
 
+# AND THE DISPLAY RECORD, redirectable for the same reason as the two above.
+#
+# It was NOT, for about an hour on 2026-12-20, and the harness immediately
+# wrote into his real config: every suite that builds a CameraLab runs under
+# Qt's offscreen platform, which reports a fake 800x800 screen, and that was
+# faithfully measured and recorded beside his television. Harmless by luck --
+# the identity never matches, so it could not be used -- and a breach of the
+# one rule this project guards hardest. `tests/owned_files.isolate_outputs`
+# points this at a copy now, so a test cannot reach his file at all.
+DISPLAY_PATH = Path(os.environ.get("LSA_DISPLAY")
+                    or (CONFIG_DIR / _panel_mod.DISPLAY_FILE))
+
 
 class _AssetDir:
     """A class attribute that is an asset folder, looked up when it is READ.
@@ -677,7 +689,7 @@ class CameraLab(QMainWindow):
         # Logging straight from a constructor is how `display/power.py` once
         # stopped the whole app from starting.
         self.panel = _panel_mod.measure(
-            QApplication.instance(), CONFIG_DIR,
+            QApplication.instance(), DISPLAY_PATH,
             log=lambda m: self._panel_note_pending.append(m))
         # THE STARTUP SPLASH, or None. Declared FIRST: the screen-owner
         # flags below are properties that consult it the moment they are
@@ -10992,6 +11004,13 @@ class CameraLab(QMainWindow):
             detected=len(seen) if seen is not None else 0,
             error_mm=(errs[len(errs) // 2] if errs else None),
             worst_error_mm=(errs[-1] if errs else None),
+            # WHICH SCREEN THIS WAS MEASURED ON. Without it `selfcheck`
+            # falls back to bars fitted on a 42-inch monitor and applied as
+            # absolute distances, which called a 5.03 mm error on a 77-inch
+            # panel "degraded" while the same session shot 74% with an 8.3x
+            # margin. See `selfcheck.error_bars`.
+            screen_width_px=float(self.panel.width_px or 0) or None,
+            mm_per_px=self._mm_per_px(),
             peak_median=(peaks[len(peaks) // 2] if peaks else None),
             noise_floor=float(self._noise_peak),
             min_peak=float(self.sp_minpeak.value()),

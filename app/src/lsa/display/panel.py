@@ -304,16 +304,24 @@ def save_record(path, panel: "Panel") -> bool:
     return write_json_atomic(path, record)
 
 
-def measure(app, config_dir, log=None) -> "Panel":
+def measure(app, where, log=None) -> "Panel":
     """The one call the app makes: measure, reconcile, record, report.
 
-    `app` is the QApplication (or anything with `.primaryScreen()`), and
-    `config_dir` is where `display.json` lives. `log` is called once with a
-    single line saying what happened, which is how the default announces
-    itself rather than passing silently.
+    `app` is the QApplication (or anything with `.primaryScreen()`).
+
+    `where` is the record FILE, or the directory holding it. A file, so the
+    caller can redirect it -- the app passes `camera_lab.DISPLAY_PATH`, which
+    honours `LSA_DISPLAY`, so the test harness points every suite at a copy
+    and cannot touch his. A directory still works, for anything that would
+    rather not know the file name.
+
+    `log` is called once with a single line saying what happened, which is
+    how the built-in default announces itself rather than passing silently.
     """
     from pathlib import Path
-    path = Path(config_dir) / DISPLAY_FILE
+    path = Path(where)
+    if path.is_dir() or not path.suffix:
+        path = path / DISPLAY_FILE
     live = None
     try:
         screen = app.primaryScreen() if app is not None else None

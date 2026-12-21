@@ -593,6 +593,63 @@ def main() -> int:
               not any(w in low for w in ("dim ", "dimming", "blind",
                                          "darken")), low[:120])
 
+    # ---------------------------------------------------------------- 20 -----
+    print("\n20. the position-error bar is a share of the SCREEN, not a "
+          "distance fitted to one monitor")
+    #
+    # These were 5.0 mm and 12.0 mm, fitted on a 42-inch 4K monitor and then
+    # applied as absolute distances to whatever screen the app ran on. On his
+    # 77-inch television a self test of 5.03 mm -- the best this project had
+    # measured, in a session that shot 74% with an 8.3x margin -- was called
+    # DEGRADED by three hundredths of a millimetre.
+    #
+    # RED WHEN REVERTED: comparing `error_mm` against the bare constants
+    # again puts his television back to DEGRADED.
+    from lsa.selfcheck import (error_bars, ERROR_READY_MM,                # noqa: E402
+                               ERROR_DEGRADED_MM)
+
+    DELL_W, DELL_MMPX = 3840, 940.0 / 3840
+    TV_W, TV_MMPX = 3802, 1700.0 / 3802
+
+    r_dell, d_dell = error_bars(DELL_W, DELL_MMPX)
+    check("20. on the monitor they were FITTED on, the bars are unchanged",
+          abs(r_dell - ERROR_READY_MM) < 0.02
+          and abs(d_dell - ERROR_DEGRADED_MM) < 0.05,
+          f"{r_dell:.2f} / {d_dell:.2f} mm against {ERROR_READY_MM} / "
+          f"{ERROR_DEGRADED_MM}")
+
+    r_tv, d_tv = error_bars(TV_W, TV_MMPX)
+    check("20. a screen twice the size gets a proportionally larger allowance",
+          1.7 < r_tv / r_dell < 1.9,
+          f"{r_tv:.2f} mm on 77 inch against {r_dell:.2f} on 42 "
+          f"({r_tv / r_dell:.2f}x)")
+
+    r_small, _ = error_bars(1920, 530.0 / 1920)
+    check("20. ...and a smaller screen gets a smaller one, which is the same "
+          "rule pointing the other way",
+          r_small < r_dell, f"{r_small:.2f} mm on a 24 inch monitor")
+
+    check("20. with no screen known, the ORIGINAL absolute bars are used",
+          error_bars(None, None) == (ERROR_READY_MM, ERROR_DEGRADED_MM))
+
+    # THE MEASUREMENT THAT CAUSED THIS, judged both ways.
+    def _at(width, mmpx):
+        return assess(SelfCheck(
+            fired=12, detected=12, error_mm=5.03, worst_error_mm=7.0,
+            peak_median=85, noise_floor=4, min_peak=10, fps=38.0,
+            exposure=-5.0, exposure_spread=1.0, flash_difference=44.0,
+            held_out_mm=0.9, audio_ok=True,
+            screen_width_px=width, mm_per_px=mmpx))
+
+    r_his = _at(TV_W, TV_MMPX)
+    check("20. his real 5.03 mm on a 77-inch panel is READY",
+          r_his.verdict is Verdict.READY, r_his.summary[:90])
+
+    r_sm = _at(DELL_W, DELL_MMPX)
+    check("20. ...and the SAME error on the 42-inch monitor is NOT, so this "
+          "widened nothing it should not have",
+          r_sm.verdict is not Verdict.READY, r_sm.summary[:90])
+
     print()
     if all(checks):
         print(f"ALL {len(checks)} CHECKS PASSED")

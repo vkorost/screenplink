@@ -173,6 +173,17 @@ def isolate_outputs(tag: str) -> Path:
     elif iso.exists():
         iso.unlink()
     os.environ["LSA_SETTINGS"] = str(iso)
+    # AND THE DISPLAY RECORD. Pointed at this test's own folder, NOT copied
+    # from his: a suite runs under Qt's offscreen platform, which reports a
+    # fake 800x800 screen, so every launch in a suite would otherwise record
+    # an imaginary display next to his television. It did, for about an hour
+    # on 2026-12-20, before this line existed.
+    #
+    # Empty rather than a copy, deliberately. The other two are copied
+    # because the harness needs his real timing; this one is better absent,
+    # since a test that finds nothing recorded exercises the path a fresh
+    # machine takes.
+    os.environ["LSA_DISPLAY"] = str(out / "display.json")
     _install_silent_audio()
     return out
 

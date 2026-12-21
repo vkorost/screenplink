@@ -99,11 +99,55 @@ def voice_line_for(verdict: "Verdict", camera_condemned: bool) -> "str | None":
 RATE_READY = 0.90
 RATE_DEGRADED = 0.70
 
-# Position error that makes a hole look wrong rather than merely imprecise. A
-# 4K 42" panel is about 0.24mm per pixel, and these notes measure a good
-# calibration at under 1.5mm held-out.
+# Position error that makes a hole look wrong rather than merely imprecise.
+#
+# AS A FRACTION OF THE SCREEN'S WIDTH SINCE 2026-12-20, NOT AN ABSOLUTE
+# DISTANCE. These were 5.0 mm and 12.0 mm, fitted on a 42-inch 4K monitor at
+# about 0.245 mm per pixel, and then applied as absolute distances to
+# whatever screen the app found itself on.
+#
+# That is wrong in both directions. On a bigger panel the targets are bigger
+# too, so the same millimetre is a smaller share of what the shooter is
+# aiming at, and the bar is stricter than it was ever meant to be. Measured
+# on his 77-inch television the same evening: a self test at 5.03 mm -- the
+# best this project had recorded, alongside 74% hits and an 8.3x detection
+# margin -- was called DEGRADED by three hundredths of a millimetre.
+#
+# (It had passed before that only because the app was reporting its errors
+# at 55% of their real size, through a hard-coded development-monitor width.
+# `display/panel.py` is what fixed that, and fixing it is what exposed this.)
+#
+# CALIBRATED SO THE 42-INCH MONITOR IS UNCHANGED, to the pixel:
+#     5.0 mm  / 0.244792 mm/px = 20.42 px / 3840 = 0.005317 of the width
+#     12.0 mm / 0.244792 mm/px = 49.02 px / 3840 = 0.012766
+# On that panel these decide exactly what the millimetre bars decided. On
+# his television they allow 20.2 px where 5 mm allowed 11.2, which is the
+# proportional allowance a screen twice the size has always deserved.
+ERROR_READY_FRAC = 0.00532
+ERROR_DEGRADED_FRAC = 0.01277
+
+# THE FALLBACK, and it is the old behaviour exactly. When the width of the
+# screen the error was measured on is not known, the fractions cannot be
+# turned into a distance, so the original absolute bars are used and the
+# app behaves as it did before this change. Not silent: `SelfCheck` carries
+# `screen_width_px`, and a caller that leaves it out gets the old answer
+# rather than a wrong new one.
 ERROR_READY_MM = 5.0
 ERROR_DEGRADED_MM = 12.0
+
+
+def error_bars(screen_width_px: "float | None",
+               mm_per_px: "float | None") -> "tuple[float, float]":
+    """The two position-error bars, in MILLIMETRES, for this screen.
+
+    Returns `(ready, degraded)`. Both are a share of the screen's width
+    converted into the units the error is reported in, so the comparison
+    stays in millimetres and only the bar moves.
+    """
+    if screen_width_px and mm_per_px and screen_width_px > 0 and mm_per_px > 0:
+        return (ERROR_READY_FRAC * screen_width_px * mm_per_px,
+                ERROR_DEGRADED_FRAC * screen_width_px * mm_per_px)
+    return (ERROR_READY_MM, ERROR_DEGRADED_MM)
 
 # Below this the detector is working on margin it does not have: a real pulse
 # flickers 4.4x, so a median shot only 2x over the bar means the dim half
@@ -163,6 +207,12 @@ class SelfCheck:
     detected: int = 0
     error_mm: float | None = None          # median position error
     worst_error_mm: float | None = None
+    # The screen the error was measured on, so the bars it is judged against
+    # can be a share of that screen rather than an absolute distance fitted
+    # to somebody else's monitor. Both None: the old absolute bars are used
+    # and this check behaves exactly as it did before 2026-12-20.
+    screen_width_px: float | None = None
+    mm_per_px: float | None = None
     peak_median: float | None = None       # of the detected emulated shots
     noise_floor: float | None = None
     min_peak: float | None = None
@@ -621,7 +671,8 @@ def _accuracy_findings(c: SelfCheck) -> list[Finding]:
         return out
     if c.error_mm is None:
         return out
-    if c.error_mm > ERROR_DEGRADED_MM:
+    ready_mm, degraded_mm = error_bars(c.screen_width_px, c.mm_per_px)
+    if c.error_mm > degraded_mm:
         out.append(Finding(
             Verdict.BLOCKED,
             "Holes would land nowhere near the shot.",
@@ -632,7 +683,7 @@ def _accuracy_findings(c: SelfCheck) -> list[Finding]:
             f"{c.error_mm:.1f}mm median error, worst "
             f"{c.worst_error_mm or c.error_mm:.1f}mm",
         ))
-    elif c.error_mm > ERROR_READY_MM:
+    elif c.error_mm > ready_mm:
         out.append(Finding(
             Verdict.DEGRADED,
             "Holes will be a few millimetres out.",

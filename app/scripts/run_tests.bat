@@ -172,6 +172,10 @@ echo === pattern calibration against a simulated camera ===
 ".venv\Scripts\python.exe" "tests\test_pattern_cal.py"
 if errorlevel 1 set FAILED=%FAILED% pattern_cal
 echo.
+echo === the display is measured, recorded and reused, never hard-coded ===
+".venv\Scripts\python.exe" "tests\test_panel.py"
+if errorlevel 1 set FAILED=%FAILED% panel
+echo.
 
 echo === spoken announcements: mute, strings, staleness, no voice files ===
 ".venv\Scripts\python.exe" "tests\test_voice.py"

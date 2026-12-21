@@ -1,0 +1,24 @@
+{
+  "S95H|3802x2116": {
+    "name": "S95H",
+    "width_px": 3802,
+    "height_px": 2116,
+    "width_mm": 1700.0,
+    "height_mm": 959.0,
+    "source": "qt",
+    "rejected": "",
+    "diagonal_in": 76.84,
+    "mm_per_px": 0.44713
+  },
+  "display|800x800": {
+    "name": "display",
+    "width_px": 800,
+    "height_px": 800,
+    "width_mm": 203.2,
+    "height_mm": 203.2,
+    "source": "qt",
+    "rejected": "",
+    "diagonal_in": 11.31,
+    "mm_per_px": 0.254
+  }
+}

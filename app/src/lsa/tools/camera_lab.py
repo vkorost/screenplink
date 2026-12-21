@@ -136,6 +136,7 @@ from lsa.calibrate.screen import (ScreenQuad, LIT_WHITE_MAX, display_is_lit,
 from lsa.calibrate.pattern import (find_marker, marker_points,                # noqa: E402
                                    plausible_quad, prune_out_of_order,
                                    screen_mask)
+from lsa.display import panel as _panel_mod                                  # noqa: E402
 from lsa.display.layers import (band_height_for, bottom_strip_for,            # noqa: E402
                                 score_against_marks)
 from lsa.display.scene import Scene                                           # noqa: E402
@@ -654,8 +655,30 @@ class CameraLab(QMainWindow):
         self.setWindowTitle("ScreenPlink - Camera Lab")
         self.resize(1760, 1000)
 
+        # Held until the log widget exists. See `self.panel` just below.
+        self._panel_note_pending: list[str] = []
         self.capture: CaptureThread | None = None
         self.target_window: TargetWindow | None = None
+        # WHAT DISPLAY IS THIS. Measured once, here, before anything asks:
+        # the pixel grid, the physical size the display itself reports, and
+        # an identity so the next launch can recognise it. Recorded in
+        # `config/display.json` and reused; the built-in default is used only
+        # when nothing can be read, and `display/panel.py` logs which of the
+        # three happened every time.
+        #
+        # This replaced a hard-coded 940.0 -- the development monitor's
+        # active width -- copied into seven places. On his 77-inch television
+        # that was wrong by 1.82x, and the calibration gates are stated in
+        # millimetres, so they bit at the wrong size as well as reporting the
+        # wrong one.
+        #
+        # The log widget does not exist yet at this point, so the line is
+        # held and emitted by `_log_panel` once there is somewhere to put it.
+        # Logging straight from a constructor is how `display/power.py` once
+        # stopped the whole app from starting.
+        self.panel = _panel_mod.measure(
+            QApplication.instance(), CONFIG_DIR,
+            log=lambda m: self._panel_note_pending.append(m))
         # THE STARTUP SPLASH, or None. Declared FIRST: the screen-owner
         # flags below are properties that consult it the moment they are
         # assigned (`_install_owner_hooks`), and `__init__` assigns them.
@@ -1372,6 +1395,15 @@ class CameraLab(QMainWindow):
         self.log_view.setMaximumHeight(140)
         self.log_view.setFont(QFont("Consolas", 9))
         lv.addWidget(self.log_view)
+        # THE DISPLAY'S OWN LINE, now that there is somewhere to put it. It
+        # was measured at the top of `__init__`, before this widget existed;
+        # `display/power.py` once logged from a constructor and the LOGGER
+        # raised inside its own success message, so the app would not start
+        # at all. One line, whichever of the three paths was taken, so a
+        # fallback to the built-in default can never pass unnoticed.
+        for _note in self._panel_note_pending:
+            self._log(_note)
+        self._panel_note_pending.clear()
 
         splitter.addWidget(left)
 
@@ -5910,7 +5942,7 @@ class CameraLab(QMainWindow):
 
         rect = self.target_window.rect() if self.target_window else None
         size = (rect.width(), rect.height()) if rect else (0, 0)
-        mm = 940.0 / size[0] if size[0] else None
+        mm = self._mm_per_px()          # from the display, see `_mm_per_px`
         if len(self._pat_samples) < 6:
             self._log(f"pattern calibration failed: only {len(self._pat_samples)} "
                       f"of {len(self._pat_points)} markers were visible.")
@@ -7336,7 +7368,7 @@ class CameraLab(QMainWindow):
             return
 
         # 42.5" 16:9 panel is about 940mm wide; good enough to report millimetres.
-        mm_per_px = 940.0 / size[0] if size[0] else None
+        mm_per_px = self._mm_per_px()   # from the display, see `_mm_per_px`
         # A mapping whose own error is bigger than a target is not a mapping.
         # Saving one is worse than failing: every hole afterwards lands
         # somewhere arbitrary, and nothing on screen says why. The first live
@@ -7642,15 +7674,36 @@ class CameraLab(QMainWindow):
     def _mm_per_px(self) -> float | None:
         """Screen millimetres per pixel, so errors can be reported in real units.
 
-        940 mm is the active width of the Dell U4320Q. Pixels are meaningless to
-        a shooter; "4 mm" is a number they can judge against a target ring.
+        THE SCALE COMES FROM THE DISPLAY, not from a constant. It used to be
+        `940.0 / w` -- 940 mm being the active width of the Dell U4320Q this
+        app was developed against -- which made every millimetre it printed
+        on any other panel wrong by whatever that panel is not. On a 77-inch
+        television the error was 1.82x, and the calibration gates are stated
+        in millimetres, so they bit in the wrong place too.
+
+        `display/panel.py` asks the display what it is, records it, and falls
+        back to that same constant ONLY when nothing can be read -- saying so
+        in the log when it does. This is the one place the whole app converts
+        pixels to millimetres.
         """
         if self.mapping is not None and self.mapping.screen_size[0]:
             w = self.mapping.screen_size[0]
         else:
             size = self._screen_size()
             w = size[0] if size else 0
-        return 940.0 / w if w else None
+        if not w:
+            return None
+        panel = getattr(self, "panel", None)
+        if panel is not None and panel.mm_per_px > 0:
+            # A PIXEL IS A PIXEL. The target window may be narrower than the
+            # screen -- 3802 against 3840 on his television -- but a window
+            # pixel is the same physical size as a screen pixel, so the
+            # panel's own figure is the answer whatever `w` happens to be.
+            # An earlier line here scaled it by the ratio of the two widths,
+            # which would be right only if the window were STRETCHED to fill
+            # the panel, and it is not.
+            return panel.mm_per_px
+        return _panel_mod.DEFAULT_WIDTH_MM / w
 
     def _map_to_screen(self, cx: float, cy: float):
         """Camera pixel -> screen pixel, or None. There is no second choice.
@@ -9360,7 +9413,7 @@ class CameraLab(QMainWindow):
             # grid is inset 6% from the edges, so every corner of this rectangle
             # is an extrapolation, and a projective fit extrapolates short. That
             # is why shots in the far upper-right corner were being dropped.
-            w = self.mapping.screen_size[0] or 3840
+            w = self.mapping.screen_size[0] or self.panel.width_px or 0
             poly = self.mapping.screen_rect_in_camera(margin_px=w * 0.04)
             if poly is not None:
                 return poly
@@ -9824,7 +9877,17 @@ class CameraLab(QMainWindow):
         cam_w = max(xs) - min(xs)
         if cam_w <= 1:
             return 1.5
-        return 940.0 / cam_w
+        # MILLIMETRES PER *CAMERA* PIXEL, which is a different quantity from
+        # `_mm_per_px` and carries one more assumption: that the width the
+        # camera sees between the screen's left and right edges IS the
+        # screen's full width. True while the whole screen is in frame, and
+        # it was 99% of it on 2026-12-20. If the camera is ever pulled back
+        # far enough to see past the panel this becomes optimistic, and
+        # nothing here can tell.
+        panel = getattr(self, "panel", None)
+        width_mm = (panel.width_mm if panel is not None and panel.width_mm > 0
+                    else _panel_mod.DEFAULT_WIDTH_MM)
+        return width_mm / cam_w
 
     # ======================================================================
     # WHAT THE DIRECTOR'S ROUTINES CALL
@@ -10158,7 +10221,7 @@ class CameraLab(QMainWindow):
                     f"at {bright * 100:.0f}% brightness: NOT DETECTED")
         (gx, gy), peak, area, pulse = got
         err = math.hypot(gx - want[0], gy - want[1])
-        mm = err * (940.0 / max(1, self.target_window.rect().width()))
+        mm = err * (self._mm_per_px() or 0.0)
         return (f"  dot {i + 1}/{total} at ({want[0]:.0f},{want[1]:.0f}) -> "
                 f"({gx:.0f},{gy:.0f})  off by {err:.0f}px = {mm:.1f}mm  "
                 f"peak {peak:.0f} area {area:.0f}px  at "
@@ -10842,7 +10905,7 @@ class CameraLab(QMainWindow):
         # the noise floor from 0-2 to 16-18.
         res = self._selftest_results
         seen = [(w, g) for w, g in res if g is not None]
-        mm_per_px = 940.0 / max(1, self.target_window.rect().width())
+        mm_per_px = self._mm_per_px()   # from the display, see `_mm_per_px`
         self._log("=== SELF TEST RESULT ===")
         self._log(f"  detected {len(seen)} of {len(res)} dots")
         if not seen:

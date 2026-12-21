@@ -2136,6 +2136,51 @@ def main() -> int:
           _offscreen22i == 0,
           f"{_offscreen22i} of 300 throws left the playfield")
 
+    # -- 22j. A LONG PULSE STILL GETS THE REAL LAG --------------------------
+    #
+    # `_hit_span` used to recover the pipeline lag by subtracting the frame's
+    # own age out of `shot_age`. That is correct against an UNCLAMPED age and
+    # wrong against the real one, which is capped at `MAX_REWIND_S`: once a
+    # pulse is long enough to reach the ceiling, the subtraction returns a lag
+    # far smaller than the one that was set, and every number involved stays
+    # plausible, so nothing reports it.
+    #
+    # MEASURED from his round of 2026-12-20: pulses ran a median of 122 ms,
+    # p90 189, max 247, against the 59 ms median this app was built on. TEN of
+    # 106 shots were long enough to hit the ceiling.
+    #
+    # RED WHEN REVERTED: restoring the subtraction makes the long-pulse case
+    # report a lag of roughly half what was configured.
+    _LAG22j = 0.17
+    _c22j = _Clay22()
+    _c22j._rng.seed(5)
+    _t22j = 900.0
+    _c22j.start(context(now=_t22j))
+    for _ in range(600):
+        if _c22j.alive:
+            break
+        _t22j += 1 / 60.0
+        _c22j.advance(context(now=_t22j))
+    _ctx22j = dataclass_replace(context(now=_t22j + 0.03),
+                                shot_pipeline_lag_s=_LAG22j)
+
+    for _pulse, _label in ((0.045, "a short 45ms pulse"),
+                           (0.250, "a 250ms pulse, long enough to hit the "
+                                   "rewind ceiling")):
+        _ev22j = modes.ShotEvent(_c22j.x, _c22j.y, _t22j - _pulse, 1,
+                                 t_end=_t22j)
+        _lo22j, _hi22j = _c22j._hit_span(_ev22j, _ctx22j)
+        # the newest end is (now - t_end) + lag - edge, so the lag it used is
+        # recoverable from it and must be the one that was configured
+        _used = _lo22j - (_ctx22j.now - _t22j) + _c22j.PULSE_EDGE_S
+        check(f"22j. with {_label}, the span uses the lag that was SET",
+              abs(_used - _LAG22j) < 0.005,
+              f"span {_lo22j*1000:.0f}..{_hi22j*1000:.0f} ms implies a lag of "
+              f"{_used*1000:.0f} ms, configured {_LAG22j*1000:.0f} ms")
+        check(f"22j. ...and with {_label} the span is still ordered",
+              _lo22j <= _hi22j,
+              f"newest {_lo22j*1000:.0f} ms, oldest {_hi22j*1000:.0f} ms")
+
     # -- 22g. A SETTLED BULLET HOLE IS STAMPED, AND THE STAMP IS THE PICTURE --
     #
     # He reported, 2026-12-16: "the ball outline is jittering, the first ball

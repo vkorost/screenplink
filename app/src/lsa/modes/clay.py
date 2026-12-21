@@ -468,10 +468,31 @@ class ClayPigeon(Mode):
         bullet hitting that target."
         """
         t_end = ev.t if ev.t_end is None else max(ev.t, ev.t_end)
-        lag = self.shot_age(ev, ctx) - (ctx.now - ev.t)
+
+        # READ THE LAG, DO NOT SUBTRACT IT OUT OF A CLAMPED NUMBER.
+        #
+        # This used to say `lag = self.shot_age(ev, ctx) - (ctx.now - ev.t)`,
+        # which is the right arithmetic against an UNCLAMPED age and wrong
+        # against the real one: `shot_age` clamps at `MAX_REWIND_S`, so once
+        # the pulse is long enough to reach that ceiling the subtraction
+        # returns a lag far smaller than the real one -- and silently, since
+        # every number involved stays plausible.
+        #
+        # MEASURED 2026-12-20, from his own round: his pulses ran a median of
+        # 122 ms with a p90 of 189 and a maximum of 247, against the 59 ms
+        # median this app was built on. TEN of 106 shots were long enough to
+        # hit the ceiling, so ten of them had their whole test span computed
+        # from a lag that was never set.
+        lag = max(0.0, float(getattr(ctx, "shot_pipeline_lag_s", 0.0) or 0.0))
+
+        # Clamped as one span rather than two independent ends, so a long
+        # pulse cannot invert it: the oldest end is what the ceiling exists
+        # to bound, and the newest end must never overtake it.
+        age_oldest = min(self.MAX_REWIND_S,
+                         (ctx.now - ev.t) + lag + self.PULSE_EDGE_S)
         age_newest = (ctx.now - t_end) + lag - self.PULSE_EDGE_S
-        age_oldest = (ctx.now - ev.t) + lag + self.PULSE_EDGE_S
-        return max(0.0, age_newest), max(0.0, age_oldest)
+        age_newest = max(0.0, min(age_newest, age_oldest))
+        return age_newest, max(0.0, age_oldest)
 
     def _best_hit(self, ev: ShotEvent, ctx: RenderContext) -> tuple:
         """`(offset, x, y)` for the instant of the pulse that came closest.

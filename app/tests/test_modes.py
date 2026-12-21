@@ -2036,6 +2036,106 @@ def main() -> int:
     # ------------------------------------------------------------------
     print()
     print("23. versus at 4K: divider + scoreline + two sets of targets against the 2% ceiling")
+    # -- 22h. A DESTROYED TARGET LEAVES NO HOLE; A MISS ALWAYS DOES --------
+    #
+    # His instruction, 2026-12-20: "if the bullet hits clay pigeon, then there
+    # is no need to paint a bullet hole and keep it on screen; this is
+    # something we do for the human targets; only the missed shots are painted
+    # on screen; the same thing is for the escalating ball and other ball
+    # modes".
+    #
+    # DECLARED ONCE on `Mode.hit_leaves_a_hole` and applied at the ONE place
+    # `ModeHost` dispatches a shot. Setting `absorbed` in five drills instead
+    # would be the half-fix this project keeps paying for, and the sixth drill
+    # would quietly keep its holes.
+    #
+    # RED WHEN REVERTED: dropping the `hit_leaves_a_hole` test at the
+    # dispatch, or a drill flipping its declaration.
+    _destroyed = {"ball", "balls", "reaction", "circles", "clay"}
+    _declared = {c.name for c, _k in modes.registered()
+                 if not getattr(c, "hit_leaves_a_hole", True)}
+    check("22h. exactly the drills whose target is DESTROYED decline a hole "
+          "on a hit",
+          _declared == _destroyed,
+          f"declared {sorted(_declared)}, expected {sorted(_destroyed)}")
+
+    def _shoot_at(cls22h, aim22h):
+        """Fire one shot through the HOST, which is where the rule lives."""
+        h = _Host()
+        m = cls22h()
+        t_ = 500.0
+        h.set_mode(m, context(now=t_))
+        pt = None
+        for _ in range(600):
+            t_ += 1 / 60.0
+            h.advance(context(now=t_))
+            pt = aim22h(m)
+            if pt:
+                break
+        if pt is None:
+            return None
+        h.shot(modes.ShotEvent(pt[0], pt[1], t_, 1, t_end=t_), context(now=t_))
+        return h.last_outcome
+
+    _o_ball = _shoot_at(EscalatingBall,
+                        lambda m: (m.x, m.y) if getattr(m, "r", 0) else None)
+    check("22h. a HIT on the escalating ball is absorbed, so no hole is drawn",
+          _o_ball is not None and _o_ball.hit and _o_ball.absorbed,
+          f"{_o_ball}")
+
+    _o_clay = _shoot_at(_Clay22,
+                        lambda m: (m.x, m.y) if getattr(m, "alive", False) else None)
+    check("22h. a HIT on the clay is absorbed too",
+          _o_clay is not None and _o_clay.hit and _o_clay.absorbed,
+          f"{_o_clay}")
+
+    # AND THE HALF THAT MATTERS MORE. A miss is exactly the shot worth seeing,
+    # so it must still leave its mark in the drills that just stopped marking
+    # their hits.
+    _o_miss = _shoot_at(EscalatingBall, lambda m: (3.0, 3.0) if getattr(m, "r", 0) else None)
+    check("22h. ...and a MISS on the same drill is NOT absorbed, so its hole "
+          "is still drawn",
+          _o_miss is not None and not _o_miss.hit and not _o_miss.absorbed,
+          f"{_o_miss}")
+
+    # -- 22i. EVERY CLAY THROW IS ITS OWN ARC -------------------------------
+    #
+    # His instruction, 2026-12-20: "I need you to make sure that the pigeon
+    # flies differently each time. Currently, it runs on two different
+    # trajectories: low and high, but I want you to vary the trajectories."
+    #
+    # The pattern table used to carry ONE apex per entry, so every "left" bird
+    # flew the identical line. A pattern is a FAMILY now. Two properties, and
+    # the second is the one that keeps the solver's promise.
+    #
+    # RED WHEN REVERTED: removing the jitter collapses `distinct` to 6.
+    _c22i = _Clay22()
+    _c22i._rng.seed(11)
+    _t22i = 700.0
+    _c22i.start(context(now=_t22i))
+    _field22i = _c22i.playfield(context(now=_t22i))
+    _apex22i = []
+    _offscreen22i = 0
+    for _ in range(300):
+        _c22i._throw(context(now=_t22i))
+        _tp = -_c22i.vy / _c22i.g if _c22i.g else 0.0
+        _apex22i.append(_c22i.y0 + _c22i.vy * _tp + 0.5 * _c22i.g * _tp * _tp)
+        _ys = [_c22i.y0 + _c22i.vy * (_k / 60.0)
+               + 0.5 * _c22i.g * (_k / 60.0) ** 2
+               for _k in range(int(_c22i.duration * 60) + 1)]
+        if min(_ys) < _field22i.top() - 1 or max(_ys) > _field22i.bottom() + 1:
+            _offscreen22i += 1
+        _t22i += 3.0
+    _distinct22i = len({round(v, 3) for v in _apex22i})
+    check("22i. 300 throws produce many different arcs, not one per pattern",
+          _distinct22i > 100,
+          f"{_distinct22i} distinct apexes over 300 throws "
+          f"(six patterns alone would give 6)")
+    check("22i. ...and every one of those arcs stays on the playfield, which "
+          "is the promise the solver was written for",
+          _offscreen22i == 0,
+          f"{_offscreen22i} of 300 throws left the playfield")
+
     # -- 22g. A SETTLED BULLET HOLE IS STAMPED, AND THE STAMP IS THE PICTURE --
     #
     # He reported, 2026-12-16: "the ball outline is jittering, the first ball

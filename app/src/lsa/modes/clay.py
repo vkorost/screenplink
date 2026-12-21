@@ -98,6 +98,10 @@ PATTERNS = (
 class ClayPigeon(Mode):
     """One clay on a thrown arc. Break it before it reaches the far side."""
 
+    # a broken clay is gone, so there is nothing left to mark. A MISS
+    # still leaves its hole. See `Mode.hit_leaves_a_hole`.
+    hit_leaves_a_hole = False
+
     name = "clay"
     title = "Clay Pigeon"
     versus_ready = True
@@ -280,11 +284,41 @@ class ClayPigeon(Mode):
                 return p
         return PATTERNS[0]                              # pragma: no cover
 
+    #: How far a throw may differ from its pattern, as a fraction of the
+    #: playfield's height. His instruction, 2026-12-20: "I need you to make
+    #: sure that the pigeon flies differently each time ... the height
+    #: trajectory should not be exactly the same. It should be slightly
+    #: different at random intervals."
+    #:
+    #: A pattern is a FAMILY now rather than one arc. The table still says
+    #: which corner the bird comes from and roughly how high it goes; the
+    #: throw draws its own apex and launch height inside these bounds, so two
+    #: "left" birds never fly the same line.
+    APEX_JITTER = 0.06          # +/- this on the peak
+    LAUNCH_JITTER = 0.025       # +/- this on where it leaves the trap
+    #: The arc may never peak above this fraction from the top of the
+    #: playfield. The playfield already excludes the scoreline, so this is
+    #: headroom inside it and nothing to do with the window.
+    APEX_CEILING = 0.10
+    #: And it must still RISE by at least this much, or a jittered skimmer
+    #: could come out flat and stop being a thrown bird at all.
+    MIN_RISE = 0.12
+
     def _throw(self, ctx: RenderContext) -> None:
         field = self.playfield(ctx)
         self.r = self.RADIUS_FRAC * min(field.width(), field.height())
         label, fx0, fy0, fx1, fapex, _w = self._pick()
         self.pattern = label
+
+        # EVERY THROW IS ITS OWN ARC. Drawn from the drill's own RNG, so a
+        # seeded test still replays exactly, and CLAMPED so the guarantee the
+        # solver was written for survives: no jittered value can put a bird
+        # off the playfield or flatten it into a slide.
+        fy0 = min(0.99, max(0.55,
+                            fy0 + self._rng.uniform(-self.LAUNCH_JITTER,
+                                                    self.LAUNCH_JITTER)))
+        fapex = fapex + self._rng.uniform(-self.APEX_JITTER, self.APEX_JITTER)
+        fapex = max(self.APEX_CEILING, min(fapex, fy0 - self.MIN_RISE))
 
         self.x0 = field.left() + fx0 * field.width()
         self.y0 = field.top() + fy0 * field.height()

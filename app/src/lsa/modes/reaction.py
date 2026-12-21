@@ -195,6 +195,10 @@ class SharedReveal:
 class ReactionDrill(Mode):
     """A target appears without warning. Measures time to first hit."""
 
+    # a struck reaction target is gone, so there is nothing left to mark. A MISS
+    # still leaves its hole. See `Mode.hit_leaves_a_hole`.
+    hit_leaves_a_hole = False
+
     name = "reaction"
     title = "Reaction"
     summary = "A target appears without warning. How fast can you hit it?"

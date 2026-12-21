@@ -48,6 +48,10 @@ class _Target:
 class ClearTheBoard(Mode):
     """N circles. Hit them all. The clock tells you how you did."""
 
+    # a cleared circle is gone, so there is nothing left to mark. A MISS
+    # still leaves its hole. See `Mode.hit_leaves_a_hole`.
+    hit_leaves_a_hole = False
+
     name = "circles"
     title = "Clear The Board"
     versus_ready = True       # measured for two players: see tests/test_modes.py section 22

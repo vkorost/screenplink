@@ -75,6 +75,10 @@ class _Ball:
 class BouncingBalls(Mode):
     """Several balls at once. Each one you hit returns faster and smaller."""
 
+    # a broken ball is gone, so there is nothing left to mark. A MISS
+    # still leaves its hole. See `Mode.hit_leaves_a_hole`.
+    hit_leaves_a_hole = False
+
     name = "balls"
     title = "Bouncing Balls"
     versus_ready = True       # measured for two players: see tests/test_modes.py section 22

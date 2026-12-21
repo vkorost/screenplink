@@ -1141,7 +1141,40 @@ if _hook is not None:
                  for grp in _conf.get("hooks", {}).get("SessionStart", [])
                  for h in grp.get("hooks", [])]
         check(bool(_cmds), "and it defines a SessionStart command")
-        for _c in _cmds:
+    # RUN IT THE WAY THE THING THAT RUNS IT RUNS IT.
+    #
+    # This check already ran the command and still let a dead hook ship. On
+    # 2026-12-20 the session log said:
+    #
+    #     SessionStart:resume hook failed
+    #     /usr/bin/bash: line 1: app.venvScriptspython.exe: command not found
+    #
+    # Claude Code runs hooks through BASH. `subprocess.run(..., shell=True)`
+    # on Windows runs them through CMD.EXE. Bash eats a lone backslash, so
+    # `app\.venv\Scripts\python.exe` arrived as `app.venvScriptspython.exe`
+    # -- while this check, launching the identical string through cmd, passed.
+    # IT TESTED A SHELL NOTHING USES.
+    #
+    # Measured that day, both shells, which is why the command is quoted now:
+    #
+    #     bare backslashes    cmd RUNS    bash FAILS
+    #     bare forward slash  cmd FAILS   bash RUNS
+    #     quoted, either way  cmd RUNS    bash RUNS
+    #
+    # So the command is now run through EVERY shell that might launch it, and
+    # all of them must succeed. A hook that works in one shell and not the
+    # other is a rule that is read on some sessions and not others, which is
+    # worse than one that never runs, because nobody notices.
+    import shutil as _shutil
+    _shells = [("cmd", None)]
+    _bash = _shutil.which("bash")
+    if _bash:
+        _shells.append(("bash", _bash))
+    check(len(_shells) > 1, "bash is on PATH, so the shell the harness uses "
+          "can be tested", "without it this check only proves cmd works")
+
+    for _c in _cmds:
+        for _sname, _spath in _shells:
             try:
                 # Run it where that hook LIVES -- the folder holding .claude --
                 # not wherever this suite was started from. Identical in his
@@ -1149,16 +1182,23 @@ if _hook is not None:
                 # settings file is reached through LSA_CLAUDE_SETTINGS, which
                 # would otherwise resolve the hook's own paths against this repo
                 # and fail a hook that is perfectly good.
-                _r = _sub.run(_c, cwd=str(_hook.parent.parent), shell=True,
-                              timeout=90, capture_output=True, text=True)
+                _cwd = str(_hook.parent.parent)
+                if _spath is None:
+                    _r = _sub.run(_c, cwd=_cwd, shell=True,
+                                  timeout=90, capture_output=True, text=True)
+                else:
+                    _r = _sub.run([_spath, "-c", _c], cwd=_cwd,
+                                  timeout=90, capture_output=True, text=True)
                 _ok = _r.returncode == 0
                 _has = "BEFORE WRITING CODE" in _r.stdout
+                _why = (_r.stderr or _r.stdout or "").strip().splitlines()
+                _why = _why[-1][:120] if _why else f"exit {_r.returncode}"
             except Exception as exc:                         # noqa: BLE001
-                _ok, _has = False, False
-                _r = None
-            check(_ok, f"and `{_c}` actually runs",
-                  "a hook that cannot launch is a rule that is not read")
-            check(_has, "and it puts RULES.md in front of the session",
+                _ok, _has, _why = False, False, str(exc)[:120]
+            check(_ok, f"and `{_c}` actually runs under {_sname}",
+                  f"a hook that cannot launch is a rule that is not read -- {_why}")
+            check(_has, f"and under {_sname} it puts RULES.md in front of "
+                  "the session",
                   "status alone is not the agreement: he asked for the rules")
 
 # ---------------------------------------------------------------------------

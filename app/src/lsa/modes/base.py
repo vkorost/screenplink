@@ -42,7 +42,7 @@ from __future__ import annotations
 import math
 import textwrap
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace as _dc_replace
 
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QPainter
@@ -756,6 +756,26 @@ class Mode(Layer):
     # flight. A desktop monitor will never come near 0.40; a television with
     # its own processing chain does.
     MAX_REWIND_S = 0.40
+
+    #: Does a HIT on this drill leave a bullet hole on the screen?
+    #:
+    #: His instruction, 2026-12-20: "if the bullet hits clay pigeon, then
+    #: there is no need to paint a bullet hole and keep it on screen; this is
+    #: something we do for the human targets; only the missed shots are
+    #: painted on screen; the same thing is for the escalating ball and other
+    #: ball modes".
+    #:
+    #: The rule he is describing is about WHAT WAS SHOT, not about which
+    #: drill it was: a paper target keeps the hole because the hole IS the
+    #: record of the shot, and a clay or a ball is destroyed, so there is
+    #: nothing left to mark. A MISS always leaves its hole, in every drill,
+    #: because a miss is exactly the thing worth seeing.
+    #:
+    #: DECLARED ONCE, APPLIED ONCE. `ModeHost` reads it at the single place a
+    #: shot is dispatched, rather than five drills each remembering to set
+    #: `absorbed`. A drill added later inherits the paper-target default and
+    #: says so for itself if its target is destroyed (RULES E1/E2).
+    hit_leaves_a_hole: bool = True
 
     def begin_now(self, ctx: RenderContext) -> None:
         """Bring whatever this drill starts EMPTY with onto the screen now.
@@ -2131,6 +2151,15 @@ class ModeHost(Layer):
                                             play_sound=True, dry=True)
         else:
             self.last_outcome = mode.shot(ev, sctx)
+            # THE ONE PLACE A DESTROYED TARGET DECLINES ITS HOLE. `absorbed`
+            # already means "do not put the global hole here"; all this does
+            # is set it for a drill whose target does not survive being hit.
+            # Everything else a shot does -- the sound, the tally, the log,
+            # the panels standing down -- is untouched.
+            if (self.last_outcome.hit and not mode.hit_leaves_a_hole
+                    and not self.last_outcome.absorbed):
+                self.last_outcome = _dc_replace(self.last_outcome,
+                                                absorbed=True)
             if counts:
                 self._last_live_t = ev.t_end if ev.t_end is not None else ev.t
                 if self._first_live_t is None:

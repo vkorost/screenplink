@@ -47,6 +47,10 @@ FILL = grey_at(0.25)
 class EscalatingBall(Mode):
     """Hit the ball. It comes back faster. Repeat until it beats you."""
 
+    # a broken ball is gone, so there is nothing left to mark. A MISS
+    # still leaves its hole. See `Mode.hit_leaves_a_hole`.
+    hit_leaves_a_hole = False
+
     name = "ball"
     title = "Escalating Ball"
     versus_ready = True       # measured for two players: see tests/test_modes.py section 22

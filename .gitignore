@@ -36,6 +36,10 @@ doctor-report.txt
 # refuses to put either of these in a release.
 app/config/settings.local.json
 app/config/calibration.json
+# What display this machine has, measured at startup and recorded by
+# display/panel.py. His hardware, like the two above: it describes the
+# room this copy runs in and means nothing to anybody else.
+app/config/display.json
 
 # ---------------------------------------------------------------------------
 # HIS OWN MATERIAL. In the working tree, never in the repository.

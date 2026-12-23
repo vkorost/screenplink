@@ -303,7 +303,7 @@ class TargetWindow(QWidget):
         values are `time.perf_counter()` seconds, so a caller holding a
         `ShotEvent.t` can subtract directly.
         """
-        return getattr(self, "_last_paint", None)
+        return self._last_paint
 
     # -- is this screen what the camera is looking at? ------------------------
     #

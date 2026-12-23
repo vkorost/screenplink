@@ -252,6 +252,12 @@ class CaptureThread(QThread):
         self._room_means: list[float] = []
         self._room_chroma: list[float] = []
         self._writer: cv2.VideoWriter | None = None
+        # `perf_counter` at `t_rel = 0`, set when the capture loop starts and
+        # written into a recording's settings.json. Declared here rather than
+        # read with a default: a `getattr(self, "_x", None)` hides a typo or a
+        # missing assignment behind a plausible value, and `test_rules` holds
+        # that budget at zero for this file.
+        self._t_start_perf: "float | None" = None
         # Frames waiting to be encoded, and the thread that encodes them.
         # Bounded on purpose: see `_record_frame`.
         self._write_q: queue.Queue | None = None
@@ -1064,6 +1070,20 @@ class CaptureThread(QThread):
                                      "mode": self._detector.params.mode.value},
                         "grouper": asdict(self._grouper_config),
                         "started": stamp,
+                        # THE ANCHOR THAT MAKES THE FOOTAGE ALIGNABLE.
+                        # `detections.csv` carries `t_rel`, seconds since the
+                        # capture started; the log carries `t=`, which is
+                        # `perf_counter`. Nothing related the two, so a frame
+                        # could only be tied to a log line THROUGH A SHOT --
+                        # by matching its camera coordinates. A recording with
+                        # no shots in it was therefore unalignable, which is
+                        # exactly the recording needed to measure the display
+                        # without a gun (2026-12-22).
+                        #
+                        # perf_counter at t_rel = 0. Wall clock beside it,
+                        # because perf_counter means nothing across a reboot.
+                        "t_start_perf": self._t_start_perf,
+                        "t_start_wall": time.time(),
                     },
                     indent=2, default=str,
                 ),
@@ -1180,6 +1200,12 @@ class CaptureThread(QThread):
         self.opened.emit(info)
 
         t_start = time.perf_counter()
+        # The origin `t_rel` in detections.csv is counted from. Kept on the
+        # object so `start_recording` can write it into the session's
+        # settings.json: without it a recording can only be tied to the log
+        # through a shot's camera coordinates, which makes a recording with no
+        # shots in it unalignable. See "t_start_perf" there.
+        self._t_start_perf = t_start
         last_preview = 0.0
         frame_index = -1
         consecutive_failures = 0

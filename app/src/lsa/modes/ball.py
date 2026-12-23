@@ -140,7 +140,7 @@ class EscalatingBall(Mode):
 
     def _spawn(self, ctx: RenderContext, away_from: "tuple[float, float] | None") -> None:
         field = self.playfield(ctx)
-        self.r = self.RADIUS_FRAC * min(field.width(), field.height())
+        self.r = self.RADIUS_FRAC * self.target_span(field)
         inner = field.adjusted(self.r, self.r, -self.r, -self.r)
 
         # IT COMES IN FROM ANYWHERE ON THE EDGE, NEVER FROM A CORNER.

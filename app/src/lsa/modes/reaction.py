@@ -368,7 +368,7 @@ class ReactionDrill(Mode):
         here, and it changes nothing: the radius is committed only when the
         target goes live."""
         field = self.playfield(ctx)
-        r = max(10.0, self.RADIUS_FRAC * min(field.width(), field.height()))
+        r = max(10.0, self.RADIUS_FRAC * self.target_span(field))
         inner = field.adjusted(r, r, -r, -r)
         if inner.width() <= 0 or inner.height() <= 0:
             return field, None, r

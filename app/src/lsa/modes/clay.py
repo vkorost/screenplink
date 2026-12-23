@@ -268,7 +268,7 @@ class ClayPigeon(Mode):
         thrown yet still reports the size it will use.
         """
         field = self.playfield(ctx)
-        self.r = self.RADIUS_FRAC * min(field.width(), field.height())
+        self.r = self.RADIUS_FRAC * self.target_span(field)
         gap = self.FIRST_THROW_S if first else self._reload_s()
         self.next_at = ctx.now + gap
         self.sound_at = self.next_at - self.LAUNCH_LEAD_S
@@ -306,7 +306,7 @@ class ClayPigeon(Mode):
 
     def _throw(self, ctx: RenderContext) -> None:
         field = self.playfield(ctx)
-        self.r = self.RADIUS_FRAC * min(field.width(), field.height())
+        self.r = self.RADIUS_FRAC * self.target_span(field)
         label, fx0, fy0, fx1, fapex, _w = self._pick()
         self.pattern = label
 
@@ -338,6 +338,16 @@ class ClayPigeon(Mode):
         self.alive = True
         self.thrown += 1
         self.x, self.y = self.x0, self.y0
+        # THE ONE EVENT THIS DRILL IS BUILT AROUND, written down. `t_launch`
+        # is on `perf_counter`, the clock `ShotEvent.t` and a recording's
+        # `t_start_perf` share, so a camera frame can be tied to the bird that
+        # produced it -- which is how the display's own delay is measured with
+        # no gun in the room (see `Mode.take_note`).
+        self._queued_note = (
+            f"clay: bird {self.thrown} thrown at t={self.t_launch:.4f} from "
+            f"({self.x0:.0f},{self.y0:.0f}), {self.pattern}, r={self.r:.0f}px, "
+            f"{(self.vx * self.vx + self.vy * self.vy) ** 0.5:.0f}px/s, "
+            f"{self.duration:.2f}s in the air")
         # The sound is NOT made here. It goes out `LAUNCH_LEAD_S` earlier,
         # from `advance`, so the trap is heard before the bird is seen.
 

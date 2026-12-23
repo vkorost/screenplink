@@ -9448,6 +9448,135 @@ def main() -> int:
               f"{type(exc_53).__name__}: {exc_53}")
         print("".join(_tb53.format_exc().splitlines(True)[-6:]))
 
+    # 54. A TWO-PLAYER TARGET KEEPS MOST OF ITS MARGIN (2026-12-22).
+    # Every round drill sized its target `RADIUS_FRAC * min(w, h)`. On the
+    # full screen the HEIGHT is the smaller side; on HALF a screen the WIDTH
+    # is, and the target nearly halves -- while the precision demanded of the
+    # shooter does not change, because the mapping's residual and the
+    # pipeline's residual are absolute distances on the glass.
+    #
+    # Measured: two-shooter Clay Pigeon scored a miss on 34 of 63 shots whose
+    # dot stood on a lit pixel of the bird. Bird 68px against 118px; catching
+    # width across the flight 42px against 73px; misses a median of 22px
+    # outside, 7 of 13 within 25px of counting. The display delay (189 vs
+    # 191ms), the half-width geometry (25 of 25 at 0.0px) and the rewind were
+    # each measured and each innocent.
+    #
+    # `Mode.target_span` is the floor, and the first thing checked is that
+    # SINGLE PLAY DID NOT MOVE: he had just called single-player targeting
+    # good, and a fix that shifts it is a worse outcome than the defect.
+    def _section54():
+        from lsa.modes.reaction import ReactionDrill as _RD54
+        from lsa.modes.balls import BouncingBalls as _BB54
+        from lsa.modes.clay import ClayPigeon as _CP54
+        from PySide6.QtCore import QRectF as _QRF
+
+        # A. SINGLE PLAY, UNCHANGED TO THE PIXEL.
+        same = [(w, h) for h in (1200, 1500, 1815, 2000, 2116)
+                for w in (2400, 2800, 3400, 3700, 3802)
+                if abs(modes.Mode.target_span(_QRF(0, 0, w, h)) - min(w, h)) > 1e-9]
+        check("every full-width playfield still sizes from min(width, height), "
+              "so single play does not move at all", not same, str(same[:3]))
+
+        # B. HALF A SCREEN GETS THE FLOOR.
+        half = _QRF(0, 0, 1046, 1815)
+        span = modes.Mode.target_span(half)
+        check("half a screen is sized from the floor, not from its own width",
+              abs(span - 0.80 * 1815) < 1e-6,
+              f"{span:.1f}px against a floor of {0.80 * 1815:.1f}px")
+        check("...which is the ruling he gave: a floor on the shrink, not no "
+              "shrink -- two players stays tighter than one",
+              min(1046, 1815) < span < 1815,
+              f"{span:.0f}px sits between the half's own 1046px and single "
+              f"play's 1815px")
+
+        # C. WHAT IT BUYS, IN THE UNITS THAT DECIDE A HIT. The margin across
+        #    the flight path is what a timing residual eats into.
+        c54 = _CP54()
+        across_before = 0.58 * (c54.RADIUS_FRAC * 1046) + \
+            c54.ring_stroke(c54.RADIUS_FRAC * 1046) / 2.0
+        across_after = 0.58 * (c54.RADIUS_FRAC * span) + \
+            c54.ring_stroke(c54.RADIUS_FRAC * span) / 2.0
+        check("the two-player bird's catching width across its path recovers "
+              "most of the single-player margin",
+              across_after > across_before * 1.3,
+              f"{across_before:.0f}px -> {across_after:.0f}px "
+              f"(single play has {0.58 * (c54.RADIUS_FRAC * 1815) + c54.ring_stroke(c54.RADIUS_FRAC * 1815) / 2.0:.0f}px)")
+
+        # D. A NARROW FIELD CANNOT BE HANDED AN ABSURD SPAN.
+        sliver = modes.Mode.target_span(_QRF(0, 0, 300, 1815))
+        check("a very narrow playfield is capped rather than floored to "
+              "something it could never fit a moving target into",
+              sliver <= 2.0 * 300 + 1e-6, f"{sliver:.0f}px for a 300px field")
+        check("a field with no area at all returns no span rather than raising",
+              modes.Mode.target_span(_QRF(0, 0, 0, 0)) <= 0.0)
+
+        # E. EVERY ROUND DRILL GOES THROUGH IT. Six sites repeated the same
+        #    expression; five drills had to change together or the next
+        #    reader would find four of them still wrong (E1, E2).
+        import inspect as _insp54
+        stragglers = []
+        for cls54 in modes.available():
+            try:
+                src54 = _insp54.getsource(_insp54.getmodule(cls54))
+            except (OSError, TypeError):
+                continue
+            if "min(field.width(), field.height())" in src54:
+                stragglers.append(cls54.__name__)
+        check("no drill still sizes a target from the bare smaller side; they "
+              "all go through target_span", not stragglers, str(stragglers))
+
+        # F. AND IT REACHES THE REAL TARGETS, not just the helper. Each drill
+        #    is built TWICE -- on a full screen and on half of one of the same
+        #    height -- and compared with ITSELF. The first version of this
+        #    check compared Reaction against clay's 0.065 and failed a correct
+        #    drill whose own fraction is 0.055: a check that flags accepted
+        #    work teaches everyone to ignore the suite.
+        #
+        #    Same height, so the floor (0.80 x height) is the same, and the
+        #    half's target must therefore come out at 0.80 of the full one --
+        #    not the 0.58 the bare smaller side used to give.
+        import dataclasses as _dc54
+
+        def _radius_on(mode54, rect54):
+            c = _dc54.replace(context(now=0.0), rect=rect54)
+            mode54._rng.seed(11)
+            mode54.start(c)
+            t54 = 0.0
+            for _ in range(500):
+                t54 += 0.016
+                mode54.advance(_dc54.replace(c, now=t54))
+                rs = ([mode54.r] if getattr(mode54, "r", 0) else
+                      [b.r for b in getattr(mode54, "balls", [])])
+                rs = [v for v in rs if v and v > 10.0]
+                if rs:
+                    return max(rs)
+            return None
+
+        FULL54 = QRect(0, 0, 3700, 1815)
+        HALF54 = QRect(0, 0, 1046, 1815)
+        for label, maker in (("Clay Pigeon", _CP54), ("Reaction", _RD54),
+                             ("Bouncing Balls", _BB54)):
+            full_r = _radius_on(maker(), FULL54)
+            half_r = _radius_on(maker(), HALF54)
+            if not full_r or not half_r:
+                check(f"{label} produced a target on both field widths", False,
+                      f"full={full_r}, half={half_r}")
+                continue
+            ratio = half_r / full_r
+            check(f"{label} on half a screen keeps {int(100 * modes.Mode.TARGET_SPAN_FLOOR)}% "
+                  f"of its full-screen size, not 58%",
+                  abs(ratio - modes.Mode.TARGET_SPAN_FLOOR) < 0.03,
+                  f"r {full_r:.0f}px -> {half_r:.0f}px, a ratio of {ratio:.2f}")
+
+    try:
+        _section54()
+    except Exception as exc_54:                                     # noqa: BLE001 - the finding
+        import traceback as _tb54
+        check("section 54 ran to its end without raising", False,
+              f"{type(exc_54).__name__}: {exc_54}")
+        print("".join(_tb54.format_exc().splitlines(True)[-6:]))
+
     passed = all(checks)
     print("\n" + (f"ALL {len(checks)} CHECKS PASSED" if passed else "SOME CHECKS FAILED"))
     return 0 if passed else 1

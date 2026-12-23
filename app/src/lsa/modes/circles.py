@@ -126,7 +126,7 @@ class ClearTheBoard(Mode):
 
     def _place(self, ctx: RenderContext) -> list[_Target]:
         field = self.playfield(ctx)
-        r = self.radius_frac * min(field.width(), field.height())
+        r = self.radius_frac * self.target_span(field)
         gap = r * 0.5                       # clear air between neighbours
         rng = random.Random()
         out: list[_Target] = []

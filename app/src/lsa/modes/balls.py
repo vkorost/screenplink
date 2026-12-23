@@ -148,7 +148,7 @@ class BouncingBalls(Mode):
 
     def _radius(self, ball: _Ball, ctx: RenderContext) -> float:
         field = self.playfield(ctx)
-        base = min(field.width(), field.height())
+        base = self.target_span(field)
         lvl = min(ball.level, self.MAX_LEVEL)
         frac = max(self.MIN_RADIUS_FRAC,
                    self.START_RADIUS_FRAC * (self.SHRINK_STEP ** (lvl - 1)))

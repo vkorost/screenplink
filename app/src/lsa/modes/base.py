@@ -296,6 +296,9 @@ class Mode(Layer):
     name = "mode"
     # A one-shot sound this mode wants played, drained by the app tick.
     _queued_sound: "str | None" = None
+    # A one-shot LINE this mode wants logged, drained the same way. See
+    # `take_note`: a drill had no voice in the log at all before this.
+    _queued_note: "str | None" = None
     title = "Mode"            # shown to the user
     summary = ""              # one line describing how it is played
     note = ""                 # a limitation worth saying once when it is chosen (logged)
@@ -431,6 +434,31 @@ class Mode(Layer):
         A drill that shares state with its other half (see `new_link`) must
         stop being WAITED ON here, or the half still shooting would hang on a
         partner that never answers again. Default: a no-op."""
+
+    def take_note(self) -> "str | None":
+        """A line this mode wants in the LOG now, once. Drained by the host.
+
+        A drill had no way to say anything. Everything in the log about a
+        round is written by `ModeHost`, which knows when a round opens and
+        closes and nothing about what happens inside one -- so the moment a
+        target is created, the one event a moving-target drill is entirely
+        built around, went unrecorded.
+
+        WHY THAT MATTERED (2026-12-22). Two-shooter Clay Pigeon scored a miss
+        on 34 of 66 shots whose dot was standing on a lit pixel of the bird,
+        measured from footage. The geometry and the rewind arithmetic were
+        then proved correct offline, which leaves the delay between the app
+        drawing the bird and the camera seeing it -- and measuring THAT needs
+        only a thrown bird and a camera, no gun and no shooting at all. It
+        was unmeasurable for one reason: nothing said when a bird was thrown,
+        so no frame of footage could be tied to the model that produced it.
+
+        Mirrors `take_sound` exactly, drains in the same place on the same
+        tick, and defaults to None so no existing drill changes behaviour.
+        """
+        got = self._queued_note
+        self._queued_note = None
+        return got
 
     def take_sound(self) -> "str | None":
         """A sound this mode wants played NOW, once, and not for a shot.
@@ -860,6 +888,55 @@ class Mode(Layer):
         f = cls.RING_STROKE_FRAC if frac is None else frac
         m = cls.RING_STROKE_MIN_PX if min_px is None else min_px
         return max(m, r * f)
+
+    #: A target may not be sized from less than this share of the playfield's
+    #: HEIGHT. See `target_span`.
+    TARGET_SPAN_FLOOR = 0.80
+
+    @classmethod
+    def target_span(cls, field) -> float:
+        """The playfield side a target's SIZE is derived from.
+
+        Every round drill used `min(width, height)` directly. On the full
+        screen the height is the smaller side, so that is what it returned.
+        ON HALF A SCREEN THE WIDTH BECOMES THE SMALLER SIDE, and the target
+        nearly halves -- while the precision demanded of the shooter does
+        not change at all. The camera's mapping residual and the pipeline's
+        timing residual are absolute distances on the glass; the only thing
+        that shrank was the margin available to absorb them.
+
+        MEASURED, 2026-12-22. Two-shooter Clay Pigeon scored a miss on 34 of
+        63 shots whose dot was standing on a lit pixel of the bird. Its bird
+        was 68px where single play's was 118px, and its catching width across
+        the flight path 42px against 73px. Its misses were near-misses:
+        median 22px outside, 7 of 13 within 25px of counting. The display
+        delay (189ms against 191ms), the half-width geometry (25 of 25 at
+        0.0px) and the rewind arithmetic were each measured and each found
+        correct, which left the margin and nothing else.
+
+        His ruling, asked with the numbers in front of him: a floor on the
+        shrink rather than no shrink at all -- two players stays visibly
+        tighter than one, and most of the margin comes back.
+
+            full screen   min(3700, 1815) = 1815  ->  unchanged, to the pixel
+            half screen   min(1046, 1815) = 1046  ->  1452 (0.80 x 1815)
+                          clay bird 68px -> 94px, catching 42px -> 59px
+
+        ONE DEFINITION FOR ALL FIVE ROUND DRILLS. The expression was repeated
+        in six places; correcting one and leaving five is the half-fix this
+        project keeps paying for (RULES E1, E2).
+        """
+        w = float(field.width())
+        h = float(field.height())
+        span = min(w, h)
+        if span <= 0.0:
+            return span
+        # The floor...
+        span = max(span, cls.TARGET_SPAN_FLOOR * h)
+        # ...and a ceiling, so a very narrow field cannot be handed a span it
+        # could never fit a moving target into. Never binds on either real
+        # case above; it exists so no future layout can produce an absurdity.
+        return min(span, 2.0 * min(w, h))
 
     @classmethod
     def ring_hit_radius(cls, r: float, frac: "float | None" = None,
@@ -2339,6 +2416,12 @@ class ModeHost(Layer):
         for _i, mode, sctx in self._live_sides(ctx):
             if mode.advance(sctx):
                 moved = True            # no short-circuit: both sides must tick
+            # Drained here, inside the same loop over the same sides, so a
+            # drill added later is covered without anybody remembering --
+            # the reason `_speed_dirty` above iterates this way too (E2).
+            note = mode.take_note()
+            if note:
+                self._say(note)
         if self._button_live and self.menu_button.advance(ctx):
             moved = True
         # The scoreline repaints when a number CHANGES -- twice a round, not

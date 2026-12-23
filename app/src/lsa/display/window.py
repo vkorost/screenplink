@@ -93,6 +93,8 @@ class TargetWindow(QWidget):
         self._pace_intervals: deque = deque(maxlen=self.PACE_SAMPLES)
         self._pace_durations: deque = deque(maxlen=self.PACE_SAMPLES)
         self._pace_last: "float | None" = None
+        # `(began, finished)` of the newest painted frame; see `last_paint`.
+        self._last_paint: "tuple | None" = None
         self._pace_count = 0
         self._pace_cache: "tuple[float, dict] | None" = None
 
@@ -277,10 +279,31 @@ class TargetWindow(QWidget):
         p.setRenderHint(QPainter.TextAntialiasing, True)
         self.scene.paint(p, self.rect())
         p.end()
-        self._pace_durations.append(time.perf_counter() - began)
+        done = time.perf_counter()
+        self._pace_durations.append(done - began)
+        # WHEN THE NEWEST PAINTED FRAME WAS FINISHED, on `perf_counter`, which
+        # is the clock `ShotEvent.t` and `RenderContext.now` are both on.
+        #
+        # This is the unobservable half of `pipeline_lag_s` made observable.
+        # On 2026-12-22 two-shooter Clay Pigeon needed 57ms more rewind than
+        # single-player clay and nothing could say why: the mapping, the hit
+        # geometry, the modelled speed, the detector's cost, the display's
+        # update rate and the paint DURATION were all measured and all ruled
+        # out, and the remaining question -- how stale the picture was when
+        # the laser frame arrived -- had no answer anywhere in the app.
+        self._last_paint = (began, done)
         # After `p.end()`, so a listener that photographs the screen sees
         # the finished frame rather than a partly composited one.
         self.painted.emit()
+
+    def last_paint(self) -> "tuple | None":
+        """`(began, finished)` of the newest painted frame, or None.
+
+        A read: no lock, no allocation, nothing the paint path needs. Both
+        values are `time.perf_counter()` seconds, so a caller holding a
+        `ShotEvent.t` can subtract directly.
+        """
+        return getattr(self, "_last_paint", None)
 
     # -- is this screen what the camera is looking at? ------------------------
     #

@@ -4379,6 +4379,82 @@ def main() -> int:
     check("no other test file queries the live desktop (window_at / EnumWindows / WindowFromPoint)",
           not _desk43, str(_desk43))
 
+    # 44. THE SHOT LINE SAYS HOW STALE THE PICTURE WAS (2026-12-22).
+    # `pipeline_lag_s` is the display plus the camera, and the display half
+    # had never been recorded anywhere. On 2026-12-22 two-shooter Clay Pigeon
+    # needed 57ms more rewind than single-player clay, measured twice from
+    # footage with his aim removed, and every other candidate was measured
+    # and ruled out -- leaving one term with no instrument at all.
+    #
+    # THE CHECK IS THAT IT CARRIES A NUMBER, not that the method returns.
+    # The first version read `shot.t`, which a detector `Shot` does not have
+    # (it carries `first_timestamp`), and the guard around it would have
+    # returned an empty string on every shot for ever: an instrument that
+    # looks installed and measures nothing. That is `display/power.py` of
+    # 2026-11-07 exactly, which shipped a release whose headline fix was
+    # inert because nothing asserted it DID anything.
+    from lsa.detect.laser import Shot as _Shot44
+    from lsa.tools.camera_lab import CameraLab as _Lab44
+
+    class _Win44:
+        def __init__(self, span):
+            self._span = span
+
+        def last_paint(self):
+            return self._span
+
+    class _Lab44Stub:
+        def __init__(self, win):
+            self.target_window = win
+
+    def _shot44(t):
+        return _Shot44(x=1.0, y=2.0, nx=0.0, ny=0.0, frames=2, peak=80,
+                       area=600.0, first_timestamp=t, last_timestamp=t + 0.04,
+                       duration_ms=40.0, index=1)
+
+    # A frame that arrived 25 ms after a paint that took 13 ms.
+    note44 = _Lab44._display_age_note(_Lab44Stub(_Win44((100.0, 100.013))),
+                                     _shot44(100.038))
+    check("the shot line reports how stale the painted picture was",
+          "display:" in note44 and "+25ms" in note44,
+          repr(note44))
+    check("...and how long that paint took, which is the other half of it",
+          "13.0ms" in note44, repr(note44))
+
+    # The negative case is ORDINARY, not an error: the laser frame can arrive
+    # while the next paint is still in flight.
+    neg44 = _Lab44._display_age_note(_Lab44Stub(_Win44((100.0, 100.050))),
+                                    _shot44(100.030))
+    check("a frame that arrived mid-paint is reported with its sign, not hidden",
+          "-20ms" in neg44, repr(neg44))
+
+    # No window, or no paint yet: quiet, because there is nothing to say.
+    check("before anything has been painted the note is simply absent",
+          _Lab44._display_age_note(_Lab44Stub(_Win44(None)), _shot44(1.0)) == ""
+          and _Lab44._display_age_note(_Lab44Stub(None), _shot44(1.0)) == "")
+
+    # AND A BROKEN NOTE MUST SAY SO. Silence here is indistinguishable from
+    # "nothing to report", which is how an inert instrument survives.
+    class _Bad44:
+        def last_paint(self):
+            raise RuntimeError("boom")
+
+    bad44 = _Lab44._display_age_note(_Lab44Stub(_Bad44()), _shot44(1.0))
+    check("a note that cannot be built says it is unavailable rather than going quiet",
+          "unavailable" in bad44, repr(bad44))
+
+    # The window must actually record the span, or the whole line is dead.
+    from lsa.display.window import TargetWindow as _TW44
+    check("TargetWindow offers the span the shot line reads",
+          callable(getattr(_TW44, "last_paint", None)))
+    import inspect as _insp44
+    _src44 = _insp44.getsource(_TW44.paintEvent)
+    check("...and records it in paintEvent AFTER the paint is finished, so the "
+          "time reported is a finished frame",
+          "_last_paint" in _src44
+          and _src44.index("p.end()") < _src44.index("self._last_paint"),
+          "paintEvent does not set _last_paint after p.end()")
+
     print()
     if all(checks):
 

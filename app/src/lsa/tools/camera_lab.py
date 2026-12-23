@@ -3850,7 +3850,7 @@ class CameraLab(QMainWindow):
         self._log(
             f"SHOT {shot.index:3d}  cam=({shot.x:7.2f},{shot.y:7.2f})  {where}  "
             f"frames={shot.frames}  pulse~{shot.duration_ms:5.1f}ms  peak={shot.peak}  "
-            f"area={shot.area:.0f}px{hit}  {extra}"
+            f"area={shot.area:.0f}px{hit}  {extra}{self._display_age_note(shot)}"
         )
         self._learn_sensitivity(shot)
         # Beside the sensitivity learner, from the same evidence and under
@@ -3860,6 +3860,53 @@ class CameraLab(QMainWindow):
         if not (self._calibrating or self._selftest_active
                 or self._modetest_active):
             self._update_play_area(shot)
+
+    def _display_age_note(self, shot) -> str:
+        """How stale the painted picture was when this shot's frame arrived.
+
+        THE UNOBSERVABLE HALF OF `pipeline_lag_s`, FINALLY WRITTEN DOWN.
+        `ShotEvent.t` is stamped when `cap.read()` returns; the picture the
+        laser actually landed on was painted some time before that, and until
+        2026-12-22 nothing recorded when. `TargetWindow.last_paint` reports
+        the newest finished frame on the same `perf_counter` clock, so the
+        difference is a direct reading rather than an inference.
+
+        WHY IT EXISTS. Two-shooter Clay Pigeon needed 57ms more rewind than
+        single-player clay, measured twice from footage with his aim removed
+        (the camera's own view of the bird against the position the hit test
+        used). The mapping, the hit geometry, the side of the screen, the
+        modelled bird speed, the detector's cost, the display's update rate
+        and the paint duration were each measured and each ruled out. This
+        is the one term that was never visible.
+
+        NEVER RAISES: it decorates the shot line, and a shot must be logged
+        whatever goes wrong here.
+        """
+        try:
+            win = self.target_window
+            if win is None or not hasattr(win, "last_paint"):
+                return ""
+            span = win.last_paint()
+            if not span:
+                return ""
+            began, done = span
+            # Negative means the frame arrived while a paint was still in
+            # flight, which is ordinary and worth seeing rather than hiding.
+            # `first_timestamp`, NOT `t`: a detector `Shot` is not a
+            # `ShotEvent`. The first version of this line read `shot.t`, which
+            # does not exist, and the guard below would have swallowed the
+            # AttributeError and returned an empty string on every shot --
+            # an instrument that looks installed and measures nothing. That
+            # is this project's own recurring fault (a silent failure in
+            # `display/power.py` shipped a whole release inert).
+            return (f"  [display: the newest painted frame finished "
+                    f"{(shot.first_timestamp - done) * 1000.0:+.0f}ms before "
+                    f"this shot's frame arrived, and took "
+                    f"{(done - began) * 1000.0:.1f}ms to paint]")
+        except Exception as exc:                            # noqa: BLE001
+            # LOUD, not silent: the note is diagnostic, so a broken note must
+            # say so rather than leave a blank where a measurement should be.
+            return f"  [display: unavailable -- {type(exc).__name__}]"
 
     # -- learning the screen's sensitivity from real shots --------------------
     #

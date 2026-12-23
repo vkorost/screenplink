@@ -9312,6 +9312,142 @@ def main() -> int:
               f"{type(exc_52).__name__}: {exc_52}")
         print("".join(_tb52.format_exc().splitlines(True)[-6:]))
 
+    # 53. A SHOT ON THE OUTER HALF OF THE LINE IS ON THE TARGET (2026-12-22).
+    # Five drills draw a ring and score shots on it. `Mode.ring_hit_radius`
+    # exists so all five agree on where its edge is, and its docstring says
+    # why: "a shot on the outer half of the stroke is visibly on the ball".
+    #
+    # REACTION WAS THE ONE THAT DID NOT CALL IT. It drew with a pen typed
+    # into `paint` -- `max(3.0, self.r * 0.16)`, the heaviest ring in the app
+    # -- and tested the bare `self.r`. A Qt pen straddles the path it is
+    # given, so the ink reached 1.08r while the test cut at 1.00r: an 8px
+    # band at his 100px target, 3.6mm on his screen, drawn lit and scored a
+    # miss. His words, 2026-12-22: "I hit the edge of the object a few times,
+    # and it just did not register the hit." Two rounds of 9 hits in 17.
+    #
+    # E1, which this project keeps paying for: the rule was right in four
+    # places and absent in the fifth, and nothing compared them. So this
+    # checks the RULE across every ring drill rather than the instance, and
+    # it checks it the way the shooter meets it -- by firing a shot one pixel
+    # inside the ink and requiring a hit. A numeric comparison of radii would
+    # pass a drill whose paint and hit test had drifted apart again.
+    def _section53():
+        from lsa.modes.reaction import ReactionDrill as _RD53
+        from lsa.modes.balls import BouncingBalls as _BB53
+        from lsa.modes.clay import ClayPigeon as _CP53
+
+        c53 = context(now=0.0)
+        probes = []
+
+        b53 = EscalatingBall()
+        b53.start(c53)
+        b53.vx = b53.vy = 0.0
+        probes.append(("Escalating Ball", b53, b53.x, b53.y, b53.r,
+                       b53.ring_stroke(b53.r), 0.0))
+
+        bb53 = _BB53()
+        bb53.start(c53)
+        for _b53 in bb53.balls:
+            _b53.vx = _b53.vy = 0.0
+        _f53 = bb53.balls[0]
+        probes.append(("Bouncing Balls", bb53, _f53.x, _f53.y, _f53.r,
+                       bb53.ring_stroke(_f53.r), 0.0))
+
+        cb53 = ClearTheBoard()
+        cb53.start(c53)
+        _t53 = cb53.targets[0]
+        probes.append(("Clear The Board", cb53, _t53.x, _t53.y, _t53.r,
+                       cb53.ring_stroke(_t53.r, cb53.STROKE_FRAC,
+                                        cb53.STROKE_MIN_PX), 0.0))
+
+        rd53 = _RD53()
+        rd53._rng.seed(5)
+        rd53.start(c53)
+        rd53.advance(context(now=rd53.next_at + 0.01))
+        rd53.vx = rd53.vy = 0.0
+        probes.append(("Reaction", rd53, rd53.x, rd53.y, rd53.r,
+                       rd53.ring_stroke(rd53.r, rd53.STROKE_FRAC,
+                                        rd53.STROKE_MIN_PX),
+                       rd53.shown_at + 0.25))
+
+        check("every drill that draws a ring is probed here", len(probes) == 4,
+              f"{len(probes)} drills")
+
+        n53 = 9000
+        for name, mode, cx, cy, rad, stroke, shot_t in probes:
+            edge = rad + stroke / 2.0
+            # What the drill SAYS its scoring radius is, for the log.
+            n53 += 1
+            rep = mode.nearest(modes.ShotEvent(cx, cy, shot_t, n53), c53)
+            check(f"{name} reports a scoring radius at all", rep is not None)
+            if rep is not None:
+                check(f"{name} reports the outer edge of its own line as the "
+                      f"scoring radius", abs(rep[2] - edge) < 0.51,
+                      f"says {rep[2]:.2f}px, the ink reaches {edge:.2f}px "
+                      f"(r={rad:.2f} + half of a {stroke:.2f}px line)")
+            # OUTSIDE FIRST: a miss leaves the target alone, a hit respawns it.
+            n53 += 1
+            out = mode.shot(modes.ShotEvent(cx + edge + 3.0, cy, shot_t, n53), c53)
+            check(f"{name} scores a miss just outside the ink",
+                  not out.hit, f"{edge + 3.0:.1f}px from centre scored a hit")
+            n53 += 1
+            got = mode.shot(modes.ShotEvent(cx + edge - 1.0, cy, shot_t, n53), c53)
+            check(f"{name} scores a hit on the outer half of the line he sees",
+                  got.hit,
+                  f"{edge - 1.0:.1f}px from centre scored a MISS; the line is "
+                  f"drawn out to {edge:.1f}px")
+
+        # Clay is the fifth and is an ELLIPSE, so it is checked on its own
+        # axes rather than by firing along x. `test_modes` 22d owns the
+        # squash; this owns the half-stroke on both semi-axes.
+        cp53 = _CP53()
+        cp53._rng.seed(3)
+        cp53.start(c53)
+        for _i53 in range(400):
+            cp53.advance(context(now=0.02 * _i53))
+            if cp53.alive:
+                break
+        check("Clay Pigeon has a bird in the air to measure", cp53.alive)
+        if cp53.alive:
+            half53 = cp53.ring_stroke(cp53.r) / 2.0
+            along53, across53, _tilt53 = cp53._hit_frame(0.0)
+            check("Clay Pigeon's hit ellipse reaches the outer edge of its "
+                  "own line on BOTH axes",
+                  abs(along53 - (cp53.r + half53)) < 1e-6
+                  and abs(across53 - (cp53.r * cp53.SQUASH + half53)) < 1e-6,
+                  f"{along53:.2f}x{across53:.2f}, the ink reaches "
+                  f"{cp53.r + half53:.2f}x{cp53.r * cp53.SQUASH + half53:.2f}")
+
+        # THE SECOND NET, and it is a text check on purpose. The behavioural
+        # probe above only covers the drills somebody remembered to list; a
+        # sixth ring drill added later would not be in it. This one cannot be
+        # forgotten, because it reads every mode in the registry: a hit test
+        # that compares a distance against a BARE radius is the exact shape of
+        # the defect, and no drill has a legitimate reason to write one.
+        import inspect as _insp53
+        import re as _re53
+        offenders = []
+        for cls53 in modes.available():
+            try:
+                src53 = _insp53.getsource(_insp53.getmodule(cls53))
+            except (OSError, TypeError):
+                continue
+            for ln53, line53 in enumerate(src53.splitlines(), 1):
+                if _re53.search(r"(?:>|<=|<|>=)\s*self\.r\s*[:)]", line53):
+                    offenders.append(f"{cls53.__name__} line {ln53}: "
+                                     f"{line53.strip()}")
+        check("no drill compares a shot against a bare radius; they all go "
+              "through ring_hit_radius", not offenders,
+              "; ".join(offenders[:3]))
+
+    try:
+        _section53()
+    except Exception as exc_53:                                     # noqa: BLE001 - the finding
+        import traceback as _tb53
+        check("section 53 ran to its end without raising", False,
+              f"{type(exc_53).__name__}: {exc_53}")
+        print("".join(_tb53.format_exc().splitlines(True)[-6:]))
+
     passed = all(checks)
     print("\n" + (f"ALL {len(checks)} CHECKS PASSED" if passed else "SOME CHECKS FAILED"))
     return 0 if passed else 1

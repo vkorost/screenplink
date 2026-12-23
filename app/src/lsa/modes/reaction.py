@@ -234,6 +234,24 @@ class ReactionDrill(Mode):
     MIN_WAIT = 1.2             # seconds; shorter is unfair at 100ms pulse rates
     MAX_WAIT = 3.5             # longer than this and attention wanders
     RADIUS_FRAC = 0.055        # of the smaller playfield side
+    # THE RING'S OWN LINE, and the one pair of numbers both `paint` and
+    # `shot` work from. This drill draws the heaviest ring in the app, so
+    # the half-stroke it adds to the scoring radius is the largest too: at
+    # his 100px target the ink reaches 108px.
+    #
+    # It was `max(3.0, self.r * 0.16)` typed in `paint` and NOTHING in the
+    # hit test, which tested the bare `self.r`. Four drills that draw a ring
+    # -- ball, balls, circles, clay -- all score to `ring_hit_radius`, whose
+    # own docstring says why: "a shot on the outer half of the stroke is
+    # visibly on the ball". Reaction was the fifth and did not, so the outer
+    # half of the line he aims at was drawn lit and scored as a miss: an 8px
+    # band, 3.6mm on his screen, and the brightest part of the target.
+    #
+    # Reported by him on 2026-12-22 in his own words, which name the defect
+    # exactly: "I hit the edge of the object a few times, and it just did not
+    # register the hit." His two rounds that evening ran 9 of 17 and 9 of 17.
+    STROKE_FRAC = 0.16
+    STROKE_MIN_PX = 3.0
     # Far enough that the next target cannot be pre-aimed from where the last
     # one was. Measured as a fraction of the playfield diagonal.
     MIN_MOVE_FRAC = 0.35
@@ -355,6 +373,18 @@ class ReactionDrill(Mode):
         if inner.width() <= 0 or inner.height() <= 0:
             return field, None, r
         return inner, self.MIN_MOVE_FRAC * math.hypot(inner.width(), inner.height()), r
+
+    def _stroke(self) -> float:
+        """The width of the ring's line. What `paint` draws with."""
+        return self.ring_stroke(self.r, self.STROKE_FRAC, self.STROKE_MIN_PX)
+
+    def _hit_r(self) -> float:
+        """The radius a shot scores within: the OUTER EDGE of that same line.
+
+        One pair of numbers feeds both this and `_stroke`, so the ring he
+        sees and the ring that scores cannot drift apart. See STROKE_FRAC.
+        """
+        return self.ring_hit_radius(self.r, self.STROKE_FRAC, self.STROKE_MIN_PX)
 
     def _geometry_key(self, ctx: RenderContext) -> tuple:
         """What a candidate position depends on, to notice it has changed."""
@@ -617,7 +647,7 @@ class ReactionDrill(Mode):
         # rewind is zero and this is the test it has always been.
         age = self.shot_age(ev, ctx)
         tx, ty = self.x - self.vx * age, self.y - self.vy * age
-        if math.hypot(ev.x - tx, ev.y - ty) > self.r:
+        if math.hypot(ev.x - tx, ev.y - ty) > self._hit_r():
             return ShotOutcome.miss()
         took = max(0.0, ev.t - self.shown_at)
         self.times.append(took)
@@ -644,6 +674,25 @@ class ReactionDrill(Mode):
         # too. It FOLLOWS the gunshot and never replaces it.
         return ShotOutcome(hit=True, points=points, target_id="reaction",
                            sound=POP_SOUND)
+
+    def nearest(self, ev: ShotEvent, ctx: RenderContext):
+        """How close the shot came, FOR THE LOG ONLY.
+
+        This drill had no `nearest`, so every Reaction miss logged the bare
+        word "miss" with no distance, while a ball miss logs "nearest ball:
+        9px = 2.3mm outside, r=127px". Diagnosing the hit radius above took a
+        recorded video and an evening of his time, and the log already had
+        the shot in it -- it just never said how far out it was. A drill that
+        cannot say how close a miss came cannot be diagnosed from its own log.
+
+        Measured where `shot()` tests it: the position rewound by the shot's
+        own age, and the radius `shot()` scores against.
+        """
+        if self.state != "live":
+            return None
+        age = self.shot_age(ev, ctx)
+        tx, ty = self.x - self.vx * age, self.y - self.vy * age
+        return ("reaction", math.hypot(ev.x - tx, ev.y - ty), self._hit_r())
 
     def status(self) -> str:
         if not self.times:
@@ -700,7 +749,7 @@ class ReactionDrill(Mode):
             # camera sees the laser against black rather than against a lit
             # patch, and the shooter still has an unambiguous centre to aim at.
             p.setBrush(Qt.NoBrush)
-            p.setPen(QPen(QColor(ACCENT), max(3.0, self.r * 0.16)))
+            p.setPen(QPen(QColor(ACCENT), self._stroke()))
             p.drawEllipse(QPointF(self.x, self.y), self.r, self.r)
             p.setPen(QPen(QColor(ACCENT_DIM), max(2.0, self.r * 0.08)))
             p.drawEllipse(QPointF(self.x, self.y), self.r * 0.45, self.r * 0.45)

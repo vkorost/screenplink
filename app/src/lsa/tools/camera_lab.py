@@ -10122,7 +10122,22 @@ class CameraLab(QMainWindow):
                "latency can be)"
                if abs((was + self.LAG_STEP * resid) - now) > 1e-6 else "")
             + ". This is the display plus the camera, which happen before a "
-              "shot's timestamp exists and so cannot be seen in it.")
+              "shot's timestamp exists and so cannot be seen in it."
+            # WHAT THE DRAWING COST WHILE THOSE SHOTS WERE TAKEN. The lag
+            # above IS the paint plus the camera, so a round whose residual
+            # disagrees with every other round is first of all a question
+            # about how long its paints took -- and on 2026-12-22 that
+            # question could not be answered at all. Two-shooter Clay Pigeon
+            # needed 58ms more rewind than single-player clay in the same
+            # session, measured from footage with his aim removed; the
+            # mapping, the hit geometry, the modelled speed, the detector's
+            # cost and the display's update rate were all ruled out, and the
+            # paint DURATION was the one candidate left with no record of it
+            # anywhere. `paint_pace` has existed since 2026-12-16 and was
+            # reported only at /state, which nobody is reading hours later.
+            #
+            # A read, and a cached one: see `TargetWindow.paint_pace`.
+            + self._paint_pace_note())
         # Through the app's own seam, which knows the path and which the tests
         # replace wholesale. A bare `AppSettings.save()` needs a path it was
         # never given here, and that is exactly how this went wrong once.
@@ -10130,6 +10145,30 @@ class CameraLab(QMainWindow):
             self._log("  ...but SAVING IT FAILED, so this measurement applies "
                       "to this session only and the next launch will start "
                       "from the old value.")
+
+    def _paint_pace_note(self) -> str:
+        """` drawing: ...` for the shot-timing line, or empty if unavailable.
+
+        NEVER RAISES AND NEVER BLOCKS. It sits inside the one message that
+        announces a change to scoring, and that message must survive anything
+        going wrong here (C1, C3: the learned value has to announce itself
+        even when what follows it fails).
+        """
+        try:
+            win = self.target_window
+            if win is None or not hasattr(win, "paint_pace"):
+                return ""
+            p = dict(win.paint_pace())
+            if not p.get("available") or not p.get("paints"):
+                return ""
+            return (f"  drawing while those shots were taken: a paint took "
+                    f"{p.get('paint_median_ms')}ms median / "
+                    f"{p.get('paint_worst_ms')}ms worst, one every "
+                    f"{p.get('interval_median_ms')}ms against a "
+                    f"{p.get('nominal_ms')}ms timer, {p.get('stutters')} "
+                    f"stutters over {p.get('samples')} frames.")
+        except Exception:                                   # noqa: BLE001
+            return ""
 
     def _selftest_arm(self) -> None:
         self._selftest_seen = None

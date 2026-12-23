@@ -292,6 +292,81 @@ if rules_md.exists():
           "a rule without its evidence gets re-argued and then re-broken")
 
 # =============================================================================
+# THE SLEEP TIMER IS HELD OFF WHILE THE GAME IS UP (2026-12-23).
+#
+# His report, and both halves of it are ONE fault: "the TV went to sleep while
+# the game was running; looks like the game is not registering as activity
+# cause there are no keyboard clicks or mouse activity" and "when TV got back
+# after I pressed some keys, the sound of the game disappeared".
+#
+# Windows counts keyboard and mouse input as activity and nothing else, and a
+# laser pistol generates neither, so a shooter mid-round looks idle. On this
+# machine the TV is ALSO the sound card, so when it slept the HDMI audio
+# endpoint went with it: the output stream died, the one recovery attempt was
+# spent while the device was genuinely absent, and the round finished silent.
+#
+# WHAT IS CHECKED IS WHAT WINDOWS IS HOLDING, not that the call returned. A
+# call whose result nobody looks at is the same as no call: `display/power.py`
+# shipped inert in v1.0.1 for exactly that reason, and it is this module.
+check(callable(getattr(power, "keep_awake", None)),
+      "the display module can hold the sleep timer off at all",
+      "without this a shooter mid-round reads as idle to Windows")
+
+if sys.platform.startswith("win"):
+    import ctypes as _ct23
+    from ctypes import wintypes as _w23
+
+    _k23 = _ct23.WinDLL("kernel32", use_last_error=True)
+    _k23.SetThreadExecutionState.argtypes = [_w23.DWORD]
+    _k23.SetThreadExecutionState.restype = _w23.DWORD
+
+    check(power.keep_awake(True) is True,
+          "Windows accepts the hold on this machine",
+          "a False here is the silent fallback again: the screen would still "
+          "sleep mid-round and take the sound with it")
+    check(power.awake_held() is True,
+          "...and the module knows it is holding it")
+    # READ BACK WHAT WINDOWS HAS. Every call returns the PREVIOUS state, so
+    # this both verifies the hold and releases it, which is why only a test
+    # does it. `powercfg /requests` would say the same and needs elevation.
+    _held23 = _k23.SetThreadExecutionState(power.ES_CONTINUOUS)
+    check(bool(_held23 & power.ES_DISPLAY_REQUIRED),
+          "Windows reports ES_DISPLAY_REQUIRED held, so the SCREEN cannot "
+          "sleep while the game is up",
+          f"state was 0x{_held23:08X}")
+    check(bool(_held23 & power.ES_SYSTEM_REQUIRED),
+          "...and ES_SYSTEM_REQUIRED, so the machine cannot suspend and take "
+          "the camera and the microphone with it",
+          f"state was 0x{_held23:08X}")
+    # Put the module's own idea of the world back in step with what the read
+    # above did to it, then check releasing really clears the bit.
+    power.keep_awake(False)
+    power.keep_awake(True)
+    check(power.keep_awake(False) is False and power.awake_held() is False,
+          "releasing the hold is reported as released")
+    _after23 = _k23.SetThreadExecutionState(power.ES_CONTINUOUS)
+    check(not (_after23 & power.ES_DISPLAY_REQUIRED),
+          "...and Windows no longer holds the display bit, so a diagnostic "
+          "tool does not keep a machine awake after the shooter has finished",
+          f"state was 0x{_after23:08X}")
+
+# AND THE GAME ACTUALLY ASKS FOR IT. The helper being correct is worth nothing
+# if nobody calls it -- which is the shape of every inert fix in this project.
+_lab_src = (ROOT / "src" / "lsa" / "tools" / "camera_lab.py").read_text(
+    encoding="utf-8", errors="replace")
+check("display_power.keep_awake(True" in _lab_src,
+      "the app holds the sleep timer off when the target screen opens")
+check("display_power.keep_awake(False" in _lab_src,
+      "...and releases it when the target screen closes")
+check("on_change=self._on_display_power_change" in _lab_src,
+      "the app listens for the screen COMING BACK, not just going away",
+      "knowing was not enough on 2026-12-23: Windows announced the screen "
+      "was back and nothing retried the audio")
+check("self.mixer.audible" in _lab_src,
+      "the audio retry asks `audible`, not `available`",
+      "`available` only says a stream was opened once, and a stream whose "
+      "endpoint has gone keeps reporting success into silence")
+
 owned.check(lambda ok, what, detail="": check(ok, what, detail))
 print("\n" + (f"ALL {CHECKS} CHECKS PASSED" if not FAILED else
               f"{len(FAILED)} OF {CHECKS} CHECKS FAILED"))

@@ -64,6 +64,86 @@ _state: int = UNKNOWN
 _keep: list = []
 _watching = False
 _override: "int | None" = None       # tests only; see `force_for_test`
+_awake = False                       # is the sleep timer currently held off?
+
+# SetThreadExecutionState flags. ES_CONTINUOUS is 0x80000000, which does NOT
+# fit a signed 32-bit int -- see the argtypes note in `keep_awake`.
+ES_CONTINUOUS = 0x80000000
+ES_SYSTEM_REQUIRED = 0x00000001
+ES_DISPLAY_REQUIRED = 0x00000002
+
+
+def keep_awake(on: bool, log=None) -> bool:
+    """Hold Windows' sleep timer off while the game is on screen.
+
+    WHY, in his words on 2026-12-23: *"the TV went to sleep while the game
+    was running; looks like the game is not registering as activity cause
+    there are no keyboard clicks or mouse activity"*. He is exactly right.
+    Windows counts keyboard and mouse input as activity and nothing else, and
+    a dry-fire game is played with neither: a laser pistol generates no input
+    events at all, so a shooter in the middle of a round looks idle.
+
+    AND ON THIS MACHINE THE TV IS ALSO THE SOUND CARD. When it slept, the
+    HDMI audio endpoint went with it, PortAudio's output stream died, and the
+    app's one recovery attempt was spent while the device was genuinely
+    absent. The sound then stayed dead for the rest of his round. So this is
+    not a convenience: the display sleeping is what breaks the audio, and
+    keeping it awake is the fix for both faults he reported.
+
+    ES_SYSTEM_REQUIRED as well as ES_DISPLAY_REQUIRED, because a machine that
+    suspends takes the camera, the microphone and the TV with it.
+
+    Returns True if Windows accepted it. Never raises: a launch must not fail
+    because a power hint did not take.
+    """
+    global _awake
+    if not sys.platform.startswith("win"):
+        return False
+    if bool(on) == _awake:
+        return _awake
+    try:
+        import ctypes
+        from ctypes import wintypes as w
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        # EXPLICITLY, and this one is not optional. ES_CONTINUOUS is
+        # 0x80000000; ctypes defaults an un-annotated integer argument to a
+        # SIGNED 32-bit int, which cannot hold it, so without this line the
+        # call raises instead of working. `display/power.py` has been here
+        # before: on 2026-11-07 a 64-bit module handle passed without
+        # argtypes overflowed, the registration failed silently, and v1.0.1
+        # shipped with its headline fix inert. `test_feedback` requires every
+        # Windows function this module calls to carry argtypes.
+        kernel32.SetThreadExecutionState.argtypes = [w.DWORD]
+        kernel32.SetThreadExecutionState.restype = w.DWORD
+        flags = (ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+                 if on else ES_CONTINUOUS)
+        # Zero means Windows refused. Checked, because a call that returns
+        # nothing and is never looked at is the same as no call at all.
+        got = kernel32.SetThreadExecutionState(flags)
+        if got == 0:
+            _say(log, "display power: Windows would not hold the sleep timer "
+                      "off (SetThreadExecutionState returned 0), so the "
+                      "screen may still sleep mid-round.")
+            return _awake
+        _awake = bool(on)
+        _say(log, "display power: the screen and the machine are held awake "
+                  "while the game is up -- a laser pistol generates no "
+                  "keyboard or mouse input, so Windows would otherwise count "
+                  "a shooter as idle."
+                  if on else
+                  "display power: the sleep timer is released; Windows may "
+                  "sleep normally again.")
+        return _awake
+    except Exception as exc:                                     # noqa: BLE001
+        _say(log, f"display power: could not hold the sleep timer off "
+                  f"({exc!r}); the screen may sleep mid-round.")
+        return _awake
+
+
+def awake_held() -> bool:
+    """Is the sleep timer currently held off by this process?"""
+    return _awake
 
 
 def force_for_test(value: "int | None") -> None:
@@ -116,12 +196,20 @@ def _say(log, message: str) -> None:
         pass
 
 
-def watch(log=None) -> bool:
+def watch(log=None, on_change=None) -> bool:
     """Start listening for display power changes. Idempotent; never raises.
 
     Call once, from the thread that runs the message loop (the Qt main
     thread): the notification is delivered to a message-only window, and Qt's
     own event loop is what pumps it.
+
+    `on_change(new_state)` is called on every transition, on the Qt thread.
+    IT EXISTS BECAUSE KNOWING WAS NOT ENOUGH. On 2026-12-23 his TV slept
+    mid-round, taking the HDMI audio endpoint with it; the app spent its one
+    recovery attempt while the device was genuinely absent, and when Windows
+    announced the screen was back ten seconds later nothing was listening, so
+    the sound stayed dead for the rest of his round. The app knew the screen
+    had returned and did nothing with it.
 
     Returns True if the registration took.
     """
@@ -131,7 +219,7 @@ def watch(log=None) -> bool:
     if not sys.platform.startswith("win"):
         return False
     try:
-        _watching = _register(log)
+        _watching = _register(log, on_change)
     except Exception as exc:                                     # noqa: BLE001
         # A diagnostic convenience must never be the reason a launch fails.
         _say(log, f"display power: could not register for the display state "
@@ -141,7 +229,7 @@ def watch(log=None) -> bool:
     return _watching
 
 
-def _register(log=None) -> bool:
+def _register(log=None, on_change=None) -> bool:
     import ctypes
     import ctypes.wintypes as w
     import uuid
@@ -177,6 +265,18 @@ def _register(log=None) -> bool:
                 if was != _state:
                     _say(log, f"display power: Windows reports the screen is "
                               f"{NAMES.get(_state, _state)}.")
+                    if on_change is not None:
+                        # GUARDED SEPARATELY. This is a Windows callback: a
+                        # listener that raises here would propagate into
+                        # DefWindowProcW, and the one already around this
+                        # block swallows silently, which is how a dead
+                        # listener would look exactly like no listener.
+                        try:
+                            on_change(_state)
+                        except Exception as exc:                 # noqa: BLE001
+                            _say(log, f"display power: the listener for that "
+                                      f"change raised {exc!r} and was "
+                                      f"ignored; the state itself is correct.")
             except Exception:                                    # noqa: BLE001
                 pass
         return user32.DefWindowProcW(hwnd, msg, wparam, lparam)

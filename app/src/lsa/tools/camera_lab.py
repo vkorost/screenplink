@@ -1161,6 +1161,12 @@ class CameraLab(QMainWindow):
         # the moment the output is healthy again, so a second outage later
         # in the session still gets its one attempt.
         self._audio_reenumerated = False
+        # Attempts made since the screen last came back; see
+        # `_on_display_power_change`. Declared rather than read with a
+        # default: a `getattr(self, "_x", 0)` hides a missing assignment
+        # behind a plausible value, and `test_rules` holds that budget at
+        # zero for this file.
+        self._wake_audio_attempts = 0
         self.mixer = self.audio_factory(sounds_dir=_assets.asset_dir("sounds"),
                                         master_gain=self.settings.volume,
                                         device_name=self.settings.sound_device)
@@ -1243,7 +1249,8 @@ class CameraLab(QMainWindow):
         # __init__ stopped the app from starting at all on 2026-11-07. The
         # answer is not wanted until the screen is first flashed, about twenty
         # seconds from here, and the notification arrives on the Qt event loop.
-        display_power.watch(log=lambda s: self._log(s))
+        display_power.watch(log=lambda s: self._log(s),
+                            on_change=self._on_display_power_change)
         self._apply_settings_to_widgets()
         self._populate_devices()
 
@@ -8062,6 +8069,64 @@ class CameraLab(QMainWindow):
         self._audio_reenumerated = True
         self._reenumerate_audio()
 
+    def _on_display_power_change(self, state: int) -> None:
+        """Windows says the screen's power changed. Act on the screen RETURNING.
+
+        THE TV IS THIS MACHINE'S SOUND CARD. When it sleeps the HDMI audio
+        endpoint goes with it, PortAudio's output stream dies, and the device
+        table PortAudio cached at startup is renumbered by the handshake on
+        the way back. `_audio_outage` already rebuilds both streams -- but it
+        allows ONE attempt per outage, and on 2026-12-23 that attempt was
+        spent at 18:16:19, while the screen was still going off and the
+        device genuinely absent. Windows announced the screen was back at
+        18:16:30 and nobody was listening, so his round finished in silence.
+
+        His words: *"when TV got back after I pressed some keys, the sound of
+        the game disappeared"*. Both halves of that sentence are one fault.
+
+        Only ON is acted on. OFF and DIMMED are left alone deliberately: a
+        retry while the endpoint is absent is the attempt that was wasted.
+        """
+        if state != display_power.ON:
+            return
+        # `audible`, not `available`: the second only says a stream was opened
+        # once, and a stream whose endpoint has gone keeps reporting success
+        # into silence. That distinction is the mixer's own, and using the
+        # wrong one here would retry a working device and skip a dead one.
+        if self.mixer is None or self.mixer.audible:
+            return
+        # NOT IMMEDIATELY. Windows announces the screen is on before the HDMI
+        # handshake has finished renumbering the audio endpoints, so an
+        # instant retry is the same mistake that wasted the first attempt --
+        # made while there was nothing to open. Two tries, a second and a
+        # half apart, then stop: a third would be a loop.
+        self._wake_audio_attempts = 0
+        QTimer.singleShot(1500, self._retry_audio_after_wake)
+
+    def _retry_audio_after_wake(self) -> None:
+        """Try the audio again now the screen, and its endpoint, are back.
+
+        BOUNDED AT TWO, and the bound is in the name. `test_rules` refuses a
+        timer that reschedules itself without one, because
+        `_start_noise_floor` re-armed itself every 700 ms with no limit for a
+        day. A device that has not come back within five seconds of the screen
+        returning is not going to be found by asking again on a timer.
+        """
+        if self.mixer is None or self.mixer.audible:
+            return
+        self._wake_audio_attempts += 1
+        # RE-ARM. The one-attempt-per-outage guard is what stops a retry loop
+        # while the device is away; the screen coming back is the event that
+        # says the outage is over, so it is the right place to clear it.
+        self._audio_reenumerated = False
+        self._log(f"  the screen is back, so the sound device should be too: "
+                  f"trying the audio again (attempt {self._wake_audio_attempts} "
+                  f"of 2). The attempt during the outage had no device to "
+                  f"open.")
+        self._reenumerate_audio()
+        if not self.mixer.audible and self._wake_audio_attempts < 2:
+            QTimer.singleShot(3500, self._retry_audio_after_wake)
+
     def _reenumerate_audio(self) -> None:
         """Rebuild PortAudio's device table, and both streams with it.
 
@@ -9634,6 +9699,13 @@ class CameraLab(QMainWindow):
         w.show_on(self.screen() or QApplication.primaryScreen())
         self.target_window = w
         self.btn_target.setText("Close target screen  (F11)")
+        # THE SLEEP TIMER GOES ON HOLD WHILE THE GAME IS UP. A laser pistol
+        # generates no keyboard or mouse input, so Windows counts a shooter
+        # mid-round as idle -- and on this machine the TV is also the sound
+        # card, so the screen sleeping takes the audio device with it. Both
+        # faults he reported on 2026-12-23 start here. See
+        # `display/power.keep_awake`.
+        display_power.keep_awake(True, log=lambda s: self._log(s))
         self._log("target screen open. Esc returns here. Try W (white) and R (red) backgrounds.")
         # ...BUT NOT WHEN THE SELF TEST IS STILL TO COME. Same gate as in
         # `_setup_is_over`, and I missed it here on the first pass: with
@@ -11949,6 +12021,10 @@ class CameraLab(QMainWindow):
         # a screen that no longer exists.
         self._sgrid_end("the target screen closed")
         self.target_window = None
+        # The game is off screen, so Windows may sleep normally again. Held
+        # only while there is something to shoot at: a diagnostic tool has no
+        # business keeping a machine awake after the shooter has finished.
+        display_power.keep_awake(False, log=lambda s: self._log(s))
         # Say so now, once, rather than at the first lost shot: with the
         # window gone every detection is ignored, and that must be audible.
         self._camera_sees_our_screen()

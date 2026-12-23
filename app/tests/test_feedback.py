@@ -4379,6 +4379,117 @@ def main() -> int:
     check("no other test file queries the live desktop (window_at / EnumWindows / WindowFromPoint)",
           not _desk43, str(_desk43))
 
+    # 45. THE SOUND COMES BACK WHEN THE SCREEN DOES (2026-12-23).
+    # His TV is also this machine's sound card. It slept mid-round, the HDMI
+    # audio endpoint went with it, and `_audio_outage` spent its one allowed
+    # recovery attempt at 18:16:19 -- while the screen was still going off and
+    # there was genuinely no device to open. Windows announced the screen was
+    # back at 18:16:30 and nothing was listening. His round finished silent.
+    #
+    # Tested as BEHAVIOUR, not as strings in the source: the method is driven
+    # with a stub whose mixer reports what a dead and a live endpoint report.
+    from lsa.display import power as _pw45
+    from lsa.tools.camera_lab import CameraLab as _Lab45
+
+    class _Mixer45:
+        def __init__(self, audible):
+            self.audible = audible
+
+    class _Stub45:
+        def __init__(self, audible):
+            self.mixer = _Mixer45(audible)
+            self._audio_reenumerated = True      # as an outage leaves it
+            self._wake_audio_attempts = 0
+            self.scheduled = []
+            self.said = []
+            # The real method, bound to this stub: what the handler schedules
+            # has to be the thing that actually runs, or the booking is
+            # checked and the work it books is not.
+            self._retry_audio_after_wake = (
+                lambda: _Lab45._retry_audio_after_wake(self))
+
+        def _log(self, line):
+            self.said.append(line)
+
+        def _reenumerate_audio(self):
+            self.said.append("<reenumerate>")
+
+    # The scheduler is replaced so the check does not wait on a real timer,
+    # and so WHETHER a retry was scheduled is observable at all.
+    import lsa.tools.camera_lab as _cl45
+    _real_timer45 = _cl45.QTimer
+
+    class _FakeTimer45:
+        booked = []
+
+        @staticmethod
+        def singleShot(ms, fn):
+            _FakeTimer45.booked.append((ms, fn))
+
+    _cl45.QTimer = _FakeTimer45
+    try:
+        # A. THE SCREEN COMING BACK, with the sound dead: a retry is booked,
+        #    and NOT run instantly -- Windows says ON before the HDMI
+        #    handshake has finished renumbering the endpoints, and an instant
+        #    retry is the same wasted attempt all over again.
+        _FakeTimer45.booked = []
+        dead45 = _Stub45(audible=False)
+        _Lab45._on_display_power_change(dead45, _pw45.ON)
+        check("the screen coming back books a retry of the sound",
+              len(_FakeTimer45.booked) == 1,
+              f"{len(_FakeTimer45.booked)} booked")
+        check("...after a settle delay, not instantly, because the endpoint "
+              "is not back the moment Windows says the screen is",
+              _FakeTimer45.booked and _FakeTimer45.booked[0][0] >= 500,
+              f"{_FakeTimer45.booked[0][0] if _FakeTimer45.booked else 0} ms")
+
+        # B. OFF AND DIMMED DO NOTHING. Retrying while the endpoint is absent
+        #    is precisely the attempt that was wasted on 2026-12-23.
+        for name, st in (("OFF", _pw45.OFF), ("DIMMED", _pw45.DIMMED)):
+            _FakeTimer45.booked = []
+            _Lab45._on_display_power_change(_Stub45(audible=False), st)
+            check(f"the screen going {name} books nothing: there is no device "
+                  f"to open while it is away",
+                  not _FakeTimer45.booked, f"{len(_FakeTimer45.booked)} booked")
+
+        # C. A WORKING ENDPOINT IS LEFT ALONE. `audible` is the question, not
+        #    `available`: the second only says a stream opened once, and one
+        #    whose endpoint has gone keeps reporting success into silence.
+        _FakeTimer45.booked = []
+        _Lab45._on_display_power_change(_Stub45(audible=True), _pw45.ON)
+        check("a sound output that is still audible is not disturbed",
+              not _FakeTimer45.booked, f"{len(_FakeTimer45.booked)} booked")
+
+        # D. THE RETRY RE-ARMS THE ONE-ATTEMPT GUARD. Without this the guard
+        #    that stops a retry loop during the outage also stops the retry
+        #    that was supposed to fix it -- which is the whole bug.
+        rearmed45 = _Stub45(audible=False)
+        calls45 = []
+        rearmed45._reenumerate_audio = lambda: calls45.append(
+            rearmed45._audio_reenumerated)
+        _Lab45._retry_audio_after_wake(rearmed45)
+        check("the retry clears the one-attempt-per-outage guard before it "
+              "tries, or the attempt that matters is the one refused",
+              calls45 == [False], str(calls45))
+        check("...and says so in the log, naming why the first attempt failed",
+              any("no device" in s for s in rearmed45.said),
+              str(rearmed45.said))
+
+        # E. IT STOPS. Two tries and no more: a third is a loop.
+        loop45 = _Stub45(audible=False)
+        loop45._reenumerate_audio = lambda: None
+        _FakeTimer45.booked = []
+        _Lab45._retry_audio_after_wake(loop45)
+        booked_after_first = len(_FakeTimer45.booked)
+        _Lab45._retry_audio_after_wake(loop45)
+        check("a failed retry books exactly one more, and then gives up "
+              "rather than looping on a device that is not coming back",
+              booked_after_first == 1 and len(_FakeTimer45.booked) == 1,
+              f"after first {booked_after_first}, after second "
+              f"{len(_FakeTimer45.booked)}")
+    finally:
+        _cl45.QTimer = _real_timer45
+
     # 44. THE SHOT LINE SAYS HOW STALE THE PICTURE WAS (2026-12-22).
     # `pipeline_lag_s` is the display plus the camera, and the display half
     # had never been recorded anywhere. On 2026-12-22 two-shooter Clay Pigeon

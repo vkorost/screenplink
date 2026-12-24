@@ -1131,6 +1131,14 @@ if _hook is not None:
     import json as _json
     import subprocess as _sub
     _conf = None
+    # INITIALISED BEFORE THE TRY. An invalid settings.json is exactly the case
+    # this section exists for (the single-backslash incident), and with `_cmds`
+    # assigned only inside `if _conf is not None:` the loop below raised
+    # NameError and stopped the suite at section J -- so section K, the rule
+    # registry, and the getattr budgets never ran or reported. A gate that
+    # cannot report on the one input it was written for is not a gate. Found
+    # by a cloud review, 2026-12-24.
+    _cmds: list = []
     try:
         _conf = _json.loads(read(_hook))
     except Exception as exc:                                 # noqa: BLE001

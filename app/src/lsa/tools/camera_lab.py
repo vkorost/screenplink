@@ -6309,13 +6309,20 @@ class CameraLab(QMainWindow):
         # markers may be wild (see `judge_held_out`): a median that bad means
         # the mapping is wrong everywhere, and several wild markers mean the
         # finder cannot be trusted on this panel. Either still rejects.
+        # ONE REMEASUREMENT, ONE CHANCE -- AND THAT IS TRUE OF A REJECTED FIT
+        # TOO. This used to be cleared below the `not usable` return, so a
+        # rejected or failed remeasurement left the stash ARMED, and the next
+        # unrelated calibration (after re-aiming the camera and pressing C,
+        # which does not go through `_camera_moved`) was compared against a
+        # mapping for a pose that no longer existed -- and could be replaced
+        # by it. Found by a cloud review, 2026-12-24.
+        beaten = self._mapping_to_beat
+        self._mapping_to_beat = None
         usable = verdict.usable
         if not usable:
             self._pat_reject(mapping, med, worst_d, mm_per_px, verdict.why)
             return
         # A REMEASUREMENT AT THE SAME POSE MAY NOT MAKE THINGS WORSE.
-        beaten = self._mapping_to_beat
-        self._mapping_to_beat = None        # one remeasurement, one chance
         if beaten is not None and self._is_a_downgrade(beaten, med, mm_per_px):
             return
         self.mapping = mapping
@@ -11669,9 +11676,17 @@ class CameraLab(QMainWindow):
             f"two markers agreed with the mapping, so the move was too small "
             f"for them to see -- but twelve dots at known places are not a "
             f"proxy. Remeasuring now rather than asking him to press G.")
-        # The remeasurement still has to beat what it replaces: same pose,
-        # so a worse result is pure loss. See `_is_a_downgrade`.
-        self._mapping_to_beat = self.mapping
+        # NO DOWNGRADE GUARD ON THIS PATH, and the branch above says why: the
+        # markers agreed, so "the move was too small for them to see". The
+        # pose has CHANGED. `_is_a_downgrade` compares held-out medians, and
+        # the old mapping's median is a fit quality at the OLD pose -- it says
+        # nothing about this one. Arming it here let a mapping the self test
+        # had just measured at ~20mm of error be restored over a correct fresh
+        # fit, with the screen reporting "CALIBRATION KEPT" as though that were
+        # deliberate, and `_stale_remeasured` already true so nothing retried.
+        # The guard belongs only where the old mapping is known good at the
+        # current pose. Found by a cloud review, 2026-12-24.
+        self._mapping_to_beat = None
         self.mapping = None
         self._check_confirmed = False
         self._apply_preset("laser", with_exposure=True)

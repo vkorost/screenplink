@@ -1614,6 +1614,30 @@ class LabView:
         layer = scene.get("synthetic") if scene is not None else None
         if layer is None:
             return False, {"error": "this build has no synthetic-dot layer"}
+        # NOT EVERY MEASUREMENT IS A DIRECTOR JOB. `busy_with()` reports the
+        # Director's run slot only, and the mode-test walk-through, the
+        # pattern and grid calibrations, the screen search and the noise-floor
+        # measurement set plain flags instead -- several of them drawing on
+        # THIS SAME synthetic layer. A dot accepted during one of those moves
+        # its dot, which is the RULES B2 breach this guard's docstring says it
+        # refuses. Found by a cloud review, 2026-12-24.
+        owners = [n for n, held in (
+            ("the mode test", lab._modetest_active),
+            ("the self test", lab._selftest_active),
+            ("the exposure probe", lab._probe_active),
+            ("a pattern calibration", lab._pat_active),
+            ("a grid calibration", lab._grid_active),
+            ("the screen search", lab._calibrating),
+            ("a noise-floor measurement", lab._floor_in_flight),
+        ) if held]
+        if owners:
+            return False, {
+                "error": "a measurement owns the screen",
+                "running": owners[0],
+                "detail": "RULES B2: nothing may occlude a screen being "
+                          "measured, and these draw on the same synthetic "
+                          "layer. Wait for it to finish and ask again.",
+            }
         busy = lab.director.busy_with() if lab.director is not None else None
         if busy:
             return False, {
@@ -1627,17 +1651,42 @@ class LabView:
         from PySide6.QtCore import QTimer
 
         def _light():
+            # BORROWED, NOT TAKEN. `show_at` writes `radius` and `brightness`
+            # onto the SHARED layer and `stop()` never puts them back, so a
+            # /dot at brightness 1.0 used to leave every later caller that
+            # omits brightness drawing at 1.0 -- including the launch self
+            # test, which passes a radius only. A self-test dot that is
+            # brighter than it should be reads better than it should, which is
+            # the ratcheting direction this project already distrusts
+            # (open item 6). Found by a cloud review, 2026-12-24.
+            was_r, was_b = layer.radius, layer.brightness
             layer.show_at((fx, fy),
                           radius=(float(radius) if radius is not None else None),
                           brightness=(float(brightness)
                                       if brightness is not None else None))
             scene.mark_dirty()
+            lit_r, lit_b = layer.radius, layer.brightness
+
             # Bounded, and from the GUI thread that lit it. A dot left on is
             # a red patch the detector reports for ever.
-            QTimer.singleShot(ms, lambda: (layer.stop(), scene.mark_dirty()))
+            #
+            # AND IT ONLY STOPS ITS OWN DOT. `ms` can be up to a second, and a
+            # self test, exposure probe or second /dot starting inside that
+            # window takes the same layer -- a stale timer firing then would
+            # switch THEIR dot off mid-measurement. So the timer checks that
+            # what is lit is still ours before touching anything.
+            mine = (fx, fy)
+
+            def _off():
+                if layer.point == mine:
+                    layer.stop()
+                    layer.radius, layer.brightness = was_r, was_b
+                    scene.mark_dirty()
+
+            QTimer.singleShot(ms, _off)
             return {"lit_at": [fx, fy], "ms": ms,
-                    "radius_px": layer.radius,
-                    "brightness": layer.brightness}
+                    "radius_px": lit_r,
+                    "brightness": lit_b}
 
         if self._bridge is None:
             return False, {"error": "no Qt bridge: cannot light a dot"}

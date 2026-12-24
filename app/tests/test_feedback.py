@@ -4570,9 +4570,24 @@ def main() -> int:
                   f"(trigger {_trig47:.1f}mm)",
                   got is expect47, f"got {got}")
             if expect47:
-                check("...and the old mapping is kept as the one to beat, so "
-                      "a worse remeasurement is still refused",
-                      s47._mapping_to_beat is not None and s47.mapping is None)
+                # THIS CHECK USED TO ASSERT THE OPPOSITE, and it was wrong.
+                # It required the old mapping to be stashed as the one to
+                # beat. But this path fires BECAUSE the pose changed -- the
+                # branch's own message says "the move was too small for them
+                # to see" -- so the old mapping's held-out median is a fit
+                # quality at the OLD pose and is no bar for the new one. A
+                # correct fresh fit at 2.2mm against a stale 1.3mm would read
+                # as a 1.6x downgrade and the stale mapping would be restored,
+                # over a self test that had just measured it at ~20mm, with
+                # `_stale_remeasured` already true so nothing retried.
+                # A bad fresh fit is still refused by `verdict.usable`; the
+                # downgrade guard belongs only where the old mapping is known
+                # good at the CURRENT pose. Corrected 2026-12-24 after a cloud
+                # review argued it, and the argument is better than mine was.
+                check("...and the old mapping is NOT kept as a bar, because "
+                      "the pose it was fitted at is the one that changed",
+                      s47._mapping_to_beat is None and s47.mapping is None,
+                      f"to_beat={s47._mapping_to_beat!r}")
                 check("...and it says what it measured and against what",
                       any("20.5mm" in x and "9.0mm" in x for x in s47.said),
                       str(s47.said))

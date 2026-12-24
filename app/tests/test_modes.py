@@ -9577,6 +9577,60 @@ def main() -> int:
               f"{type(exc_54).__name__}: {exc_54}")
         print("".join(_tb54.format_exc().splitlines(True)[-6:]))
 
+    print("\n55. EVERY DRILL THAT CAN BE SHOT AT CAN SAY HOW CLOSE A MISS CAME")
+    # REACTION WAS FIXED ONE DRILL AT A TIME AND THAT IS THE DEFECT. On
+    # 2026-12-22 Reaction had no `nearest`, so every Reaction miss logged the
+    # bare word "miss" with no distance, and diagnosing a 7.8px scoring band
+    # cost a recorded video and an evening of his time while the log already
+    # held every shot. It was repaired in reaction.py alone.
+    #
+    # On 2026-12-24 a targeting harness found ANIMATED doing exactly the same
+    # thing: `HIT soldier:mass +10` and a bare `miss`, with no distance and no
+    # radius on any line, so nothing -- human or script -- can check its
+    # geometry from its own log. Nothing stood between the first instance and
+    # the second, which is E1: fix the rule, then find every violation of it.
+    #
+    # THIS CHECK IS EXPECTED TO FAIL FOR AnimatedFigure UNTIL IT GETS A
+    # `nearest`, and the reason is written here rather than left as a mystery
+    # red, exactly as the 8ms level-change check of section 22a is.
+    def _section55():
+        import inspect as _insp55
+        from lsa import modes as _m55
+        silent55 = []
+        for cls55 in _m55.available():
+            # A SCREEN IS NOT A DRILL. `Mode.is_screen` is the registry's own
+            # discriminator and the Menu and the Shortcuts page legitimately
+            # have no targets and so no distance to report. Asking the registry
+            # beats a list of class names here, which would drift the first
+            # time a screen is added.
+            # `camera_lab` and `modes.menu` both spell the drill set as
+            # `name != "menu" and not is_screen` (base.py:1862, menu.py:505),
+            # so this uses that expression rather than inventing a third.
+            if cls55.retired or cls55.is_screen or cls55.name == "menu":
+                continue
+            own55 = "nearest" in cls55.__dict__
+            if own55:
+                continue
+            # a drill may inherit a `nearest` from a figure base that defines
+            # one; walk the MRO and accept the first real definition.
+            found55 = any("nearest" in base.__dict__
+                          for base in cls55.__mro__[1:]
+                          if base is not _m55.Mode and base is not object)
+            if not found55:
+                silent55.append(cls55.__name__)
+        check("no drill reports a miss with no distance at all (Reaction, "
+              "2026-12-22; see the comment above this check)",
+              not silent55,
+              "these cannot say how close a miss came: " + ", ".join(silent55))
+
+    try:
+        _section55()
+    except Exception as exc_55:                                     # noqa: BLE001 - the finding
+        import traceback as _tb55
+        check("section 55 ran to its end without raising", False,
+              f"{type(exc_55).__name__}: {exc_55}")
+        print("".join(_tb55.format_exc().splitlines(True)[-6:]))
+
     passed = all(checks)
     print("\n" + (f"ALL {len(checks)} CHECKS PASSED" if passed else "SOME CHECKS FAILED"))
     return 0 if passed else 1

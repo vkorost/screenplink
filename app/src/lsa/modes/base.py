@@ -52,6 +52,7 @@ from .. import ghost as _ghost
 from .. import scorecard as _scorecard
 from ..audio.mixer import DRY_SOUND, SELECT_SOUND
 from ..display.scene import Layer, Occluder, RenderContext
+from ..watchdog import record_mark
 from ..settings import (DEFAULT_MAGAZINE, MAGAZINE_MAX, SPEED_MAX as _SPEED_MAX,
                         SPEED_MIN as _SPEED_MIN, AppSettings, normalise_magazine,
                         normalise_speed)
@@ -2237,6 +2238,23 @@ class ModeHost(Layer):
                     and not self.last_outcome.absorbed):
                 self.last_outcome = _dc_replace(self.last_outcome,
                                                 absorbed=True)
+                # AND IT IS STILL A MARK. Withholding the hole does not mean
+                # nothing happened on screen: the target broke, which is the
+                # loudest feedback this app has. The mark watchdog decides
+                # "bang heard, NOTHING appeared" from the ledger, and the
+                # figure drills all call this for the same reason
+                # (figure.py:318, popup.py:491, advancing.py:573).
+                #
+                # WITHOUT IT, EVERY HIT IN THESE FIVE DRILLS READS AS AN
+                # UNDRAWN SHOT. Three in a row is `watchdog.RUN_TRIGGER`, so
+                # a good string of clays or balls started the camera
+                # self-check mid-round and could end in "Camera failed. Do not
+                # shoot." That is his 2026-12-23 report -- "from time to time
+                # the game reports that the camera failed and I don't think
+                # that has any merits" -- and the faint-probe confirmation
+                # added that day treated the symptom, not this. Found by a
+                # cloud review, 2026-12-24.
+                record_mark(ev.t_end if ev.t_end is not None else ev.t)
             if counts:
                 self._last_live_t = ev.t_end if ev.t_end is not None else ev.t
                 if self._first_live_t is None:

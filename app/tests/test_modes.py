@@ -2098,6 +2098,52 @@ def main() -> int:
           _o_miss is not None and not _o_miss.hit and not _o_miss.absorbed,
           f"{_o_miss}")
 
+    # -- 22k. AN ABSORBED HIT IS STILL A MARK -------------------------------
+    #
+    # FOUND BY A CLOUD REVIEW, 2026-12-24, four days after 22h shipped.
+    # Withholding the hole told the MARK WATCHDOG that nothing appeared on
+    # screen. `camera_lab._on_shot` sets `mark_drawn` only inside
+    # `if not absorbed:`, and otherwise takes a mark only when the ledger grew
+    # -- its own comment says "a mark if, and only if, the mode said so". The
+    # figure drills say so (figure.py:318, popup.py:491, advancing.py:573).
+    # These five did not.
+    #
+    # SO EVERY HIT IN THEM READ AS A BANG WITH NOTHING DRAWN, and three in a
+    # row is `watchdog.RUN_TRIGGER`: a good string of clays or balls started
+    # the camera self-check mid-round and could end in "Camera failed. Do not
+    # shoot." That is his 2026-12-23 report, and the faint-probe confirmation
+    # added the same day treated the symptom rather than this.
+    #
+    # RED WHEN REVERTED: drop the `record_mark` call at the dispatch.
+    from lsa import watchdog as _wd22k
+
+    def _marks_for(cls22k, aim22k):
+        before = _wd22k.LEDGER.count
+        out = _shoot_at(cls22k, aim22k)
+        return out, _wd22k.LEDGER.count - before
+
+    _out_b, _grew_b = _marks_for(
+        EscalatingBall, lambda m: (m.x, m.y) if getattr(m, "r", 0) else None)
+    check("22k. a HIT on the escalating ball records a mark, so the watchdog "
+          "does not read it as a shot that drew nothing",
+          _out_b is not None and _out_b.absorbed and _grew_b == 1,
+          f"absorbed={getattr(_out_b, 'absorbed', None)}, ledger grew by {_grew_b}")
+
+    _out_c, _grew_c = _marks_for(
+        _Clay22, lambda m: (m.x, m.y) if getattr(m, "alive", False) else None)
+    check("22k. ...and so does a HIT on the clay",
+          _out_c is not None and _out_c.absorbed and _grew_c == 1,
+          f"absorbed={getattr(_out_c, 'absorbed', None)}, ledger grew by {_grew_c}")
+
+    # A MISS DRAWS ITS OWN HOLE, and `camera_lab` marks it from the hole. If
+    # this also recorded a mark the ledger would double-count, which is the
+    # opposite error and just as quiet.
+    _out_m, _grew_m = _marks_for(
+        EscalatingBall, lambda m: (3.0, 3.0) if getattr(m, "r", 0) else None)
+    check("22k. a MISS records NO mark, because its hole is what marks it",
+          _out_m is not None and not _out_m.absorbed and _grew_m == 0,
+          f"absorbed={getattr(_out_m, 'absorbed', None)}, ledger grew by {_grew_m}")
+
     # -- 22i. EVERY CLAY THROW IS ITS OWN ARC -------------------------------
     #
     # His instruction, 2026-12-20: "I need you to make sure that the pigeon

@@ -186,6 +186,79 @@ check("E. no live line in camera_lab.py contains the hard-coded width",
 check("E. ...nor the development monitor's pixel width as a fallback",
       "or 3840" not in lab_src)
 
+# --- F. THE PANEL IS MEASURED ON THE SCREEN THE SHOOTING HAPPENS ON --------
+#
+# FOUND BY A CLOUD REVIEW, 2026-12-24. `measure()` read `primaryScreen()`
+# while the target window is shown on `self.screen()`, the console's screen.
+# On a single display they are the same and nothing was ever wrong here. On a
+# laptop driving a TV they are not: the laptop is measured, and then every mm
+# figure and BOTH self-check bars are scaled to a 13-inch panel while the
+# shooting happens on a 77-inch one -- about 6x out, with the log still saying
+# the size was reported by the display.
+class _Scr:
+    """A QScreen as far as `from_screen` is concerned."""
+    def __init__(self, name, w_px, h_px, w_mm, h_mm):
+        self._n, self._w, self._h = name, w_px, h_px
+        self._wm, self._hm = w_mm, h_mm
+
+    def name(self): return self._n
+
+    def geometry(self): return _WH(self._w, self._h)
+
+    def physicalSize(self): return _WH(self._wm, self._hm)
+
+
+class _WH:
+    """width()/height(), which is all `from_screen` asks of either object. A
+    `type(...)` with lambdas does NOT work here: assigned as class attributes
+    they rebind as methods, the instance arrives as the first argument and
+    shadows the default, and `from_screen` then swallows the AttributeError
+    and reports the built-in default -- a stub failing silently INTO the
+    fallback the check exists to distinguish from a real reading."""
+    def __init__(self, w, h): self._w, self._h = w, h
+
+    def width(self): return self._w
+
+    def height(self): return self._h
+
+
+class _App:
+    def __init__(self, primary): self._p = primary
+    def primaryScreen(self): return self._p
+
+
+_laptop = _Scr("LAPTOP", 1920, 1080, 294.0, 165.0)      # ~13 inch
+_tv = _Scr("S95H", 3802, 2116, 1700.0, 959.0)           # his television
+
+import tempfile as _tf
+with _tf.TemporaryDirectory() as _d:
+    _p1 = P.measure(_App(_laptop), _d + "/a.json", screen=_tv)
+    check("F. measure() honours the screen it is given rather than the "
+          "primary one",
+          _p1.name == "S95H" and abs(_p1.width_mm - 1700.0) < 1.0,
+          f"got {_p1.name} {_p1.width_mm:.0f}mm wide")
+
+with _tf.TemporaryDirectory() as _d:
+    _p2 = P.measure(_App(_laptop), _d + "/b.json")
+    check("F. ...and still falls back to the primary screen when given none, "
+          "which is every single-display machine",
+          _p2.name == "LAPTOP",
+          f"got {_p2.name}")
+
+# The mm/px the two disagree by is the whole point of the finding.
+_mm_tv = 1700.0 / 3802
+_mm_lap = 294.0 / 1920
+check("F. the two panels really do differ enough to matter (this is why it "
+      "was a defect and not a tidiness point)",
+      _mm_tv / _mm_lap > 2.5,
+      f"{_mm_tv:.4f} vs {_mm_lap:.4f} mm per px, a factor of "
+      f"{_mm_tv / _mm_lap:.1f}")
+
+# AND THE WIRING: camera_lab must actually re-measure once the window exists.
+check("F. camera_lab re-measures the panel when the target window opens",
+      "_measure_panel_for_target" in lab_src,
+      "nothing calls for a re-measure on the target window's screen")
+
 print()
 if FAILED:
     print(f"SOME CHECKS FAILED ({len(FAILED)} of {PASSED + len(FAILED)})")

@@ -9848,6 +9848,16 @@ class CameraLab(QMainWindow):
         w.quit_requested.connect(self._quit_from_target)
         w.show_on(self.screen() or QApplication.primaryScreen())
         self.target_window = w
+        # MEASURE THE PANEL THE SHOOTING HAPPENS ON, not the primary one.
+        # `__init__` has nothing better than `primaryScreen()` to go on -- no
+        # window exists yet -- and on a single-display machine that is the
+        # same screen. On any other it is not: a laptop driving a TV measures
+        # the laptop, and then every mm figure and BOTH self-check bars are
+        # scaled to the wrong panel, about 6x out, while the log still says
+        # the size came from the display. Re-measured here because this is the
+        # first moment the real answer exists. Found by a cloud review,
+        # 2026-12-24.
+        self._measure_panel_for_target(w)
         self.btn_target.setText("Close target screen  (F11)")
         # THE SLEEP TIMER GOES ON HOLD WHILE THE GAME IS UP. A laser pistol
         # generates no keyboard or mouse input, so Windows counts a shooter
@@ -10103,6 +10113,11 @@ class CameraLab(QMainWindow):
     # bad one sets a loose bar and is kept. Measured over 78 markers in this
     # machine's logs: stationary max 25.6px, smallest real move 33.1px.
     CHECK_TOLERANCE_PX = 28.0
+    # THE SAME BAR AS A SHARE OF THE SCREEN'S SPAN IN CAMERA PIXELS, so it is
+    # the same distance on the glass whatever camera is in front of it.
+    # 28.0 / 1165.8, measured from this machine's own saved mapping. The table
+    # is at `_check_bar`.
+    CHECK_TOLERANCE_FRAC = 28.0 / 1165.8
     # A REMEASUREMENT MAY NOT MAKE THE MAPPING WORSE THAN THIS MUCH. See
     # `_mapping_is_a_downgrade`. On 2026-12-23 a remeasurement replaced a
     # 1.35mm mapping with a 5.98mm one and the app kept the worse of the two
@@ -10850,6 +10865,46 @@ class CameraLab(QMainWindow):
         self._after_calibration_ready()
         return True
 
+    def _measure_panel_for_target(self, win) -> None:
+        """Re-measure the display record if the target window is on another one.
+
+        Quiet when it is the same screen, which is every single-display
+        machine and so almost every launch: a line that fires every time is a
+        line nobody reads.
+        """
+        try:
+            screen = win.screen()
+        except Exception as exc:                             # noqa: BLE001
+            self._say_once("panel-screen-unreadable",
+                           f"  display: could not read which screen the "
+                           f"target window is on: {exc!r}. Keeping the panel "
+                           f"measured at startup.")
+            return
+        if screen is None:
+            return
+        try:
+            seen = _panel_mod.from_screen(screen)
+        except Exception as exc:                             # noqa: BLE001
+            self._say_once("panel-screen-failed",
+                           f"  display: could not measure the target "
+                           f"window's screen: {exc!r}")
+            return
+        if (seen.name == self.panel.name
+                and seen.width_px == self.panel.width_px
+                and seen.height_px == self.panel.height_px):
+            return
+        was = self.panel
+        self.panel = _panel_mod.measure(
+            QApplication.instance(), DISPLAY_PATH,
+            log=lambda m: self._log(m), screen=screen)
+        self._log(
+            f"  display: the target screen is NOT the primary one, so the "
+            f"panel was re-measured on it: {was.name} "
+            f"{was.width_px}x{was.height_px} ({was.width_mm:.0f}mm wide) -> "
+            f"{self.panel.name} {self.panel.width_px}x{self.panel.height_px} "
+            f"({self.panel.width_mm:.0f}mm wide). Every mm figure and both "
+            f"self-check bars follow this number.")
+
     def _check_bar(self) -> "tuple[float, str]":
         """How far a marker may sit from its prediction, and WHY that far.
 
@@ -10892,12 +10947,44 @@ class CameraLab(QMainWindow):
         same question independently, and on launch 1 it said plainly that the
         camera had not moved -- and was overruled by this bar. A marker bar
         wide enough to trust means the two instruments can finally agree.
+
+        AND IT IS STATED AS A SHARE OF THE SCREEN'S SPAN, not as a pixel
+        count. 28px was fitted on THIS rig, where the screen spans 1165.8
+        camera px of a 1280px frame -- 40.8mm on the glass. A camera at a
+        lower capture mode, or set further back, sees the same panel across
+        fewer pixels, and a fixed 28px there is a far larger real move: on a
+        583px span it is 82mm, so a move the old mapping-relative bar caught
+        would silently keep a stale mapping. Releases go to other cameras, so
+        the bar has to mean the same PHYSICAL distance on all of them. Found
+        by a cloud review, 2026-12-24.
+
+            his rig      span 1165.8px  ->  28.0px  =  40.8mm
+            640x480      span  ~583px   ->  14.0px  =  40.8mm
+            set back     span  ~640px   ->  15.4px  =  40.8mm
+
+        Falls back to the fitted pixel figure when there is no mapping to take
+        a span from, which is the only state in which no span exists.
         """
-        return self.CHECK_TOLERANCE_PX, (
-            f"a fixed {self.CHECK_TOLERANCE_PX:g}px, measured from how far "
-            f"markers scatter when the camera has NOT moved (p90 7.6px, max "
-            f"25.6px over 55 readings) against the smallest real move on "
-            f"record, 33.1px")
+        span = 0.0
+        if self.mapping is not None:
+            corners = self.mapping.screen_rect_in_camera()
+            if corners:
+                xs = [c[0] for c in corners]
+                span = max(xs) - min(xs)
+        if span <= 1.0:
+            return self.CHECK_TOLERANCE_PX, (
+                f"a fixed {self.CHECK_TOLERANCE_PX:g}px: there is no mapping "
+                f"to measure the screen's span in the frame with")
+        # A degenerate span must not produce a bar of nothing, nor one so wide
+        # the check is vacuous. Both ends are generous multiples of the fitted
+        # figure, so no ordinary rig is clamped.
+        bar = max(8.0, min(80.0, self.CHECK_TOLERANCE_FRAC * span))
+        return bar, (
+            f"{bar:.1f}px, which is {self.CHECK_TOLERANCE_FRAC:.4f} of the "
+            f"screen's {span:.0f}px span in this frame -- the same real "
+            f"distance on any camera. Fitted from 55 stationary readings "
+            f"(p90 7.6px, max 25.6px) against the smallest real move on "
+            f"record, 33.1px, on a 1165.8px span")
 
     # -- measuring the exposure with the emulated shot ------------------------
     #

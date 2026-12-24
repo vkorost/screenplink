@@ -4409,12 +4409,21 @@ def main() -> int:
     from lsa.tools.camera_lab import CameraLab as _Lab47
 
     class _Map47:
-        def __init__(self, median_px, as_dict=True):
+        # `span` is the screen's width in CAMERA pixels, which `_check_bar`
+        # now scales its bar by. 1165.8 is this machine's own, measured from
+        # its saved homography, and is the span the 28px figure was fitted on.
+        def __init__(self, median_px, as_dict=True, span=1165.8):
             self.held_out = ({"median_px": median_px} if as_dict
                              else type("H", (), {"median_px": median_px})())
+            self._span = float(span)
+
+        def screen_rect_in_camera(self):
+            return [(100.0, 90.0), (100.0 + self._span, 90.0),
+                    (100.0 + self._span, 700.0), (100.0, 700.0)]
 
     class _Bar47:
         CHECK_TOLERANCE_PX = _Lab47.CHECK_TOLERANCE_PX
+        CHECK_TOLERANCE_FRAC = _Lab47.CHECK_TOLERANCE_FRAC
         DOWNGRADE_FACTOR = _Lab47.DOWNGRADE_FACTOR
         # Carried so that a bar which goes back to reading the mapping turns
         # this check RED rather than crashing the suite. A fault that makes a
@@ -4434,6 +4443,31 @@ def main() -> int:
           "so a good calibration is no longer the thing that gets it thrown "
           "away", len(set(bars47.values())) == 1,
           f"held-out {list(bars47)} gave bars {sorted(set(bars47.values()))}")
+
+    # A2. AND IT IS THE SAME REAL DISTANCE ON ANY CAMERA. 28px was fitted
+    #     where the screen spans 1165.8 camera px. A camera at a lower capture
+    #     mode, or set back, sees the panel across fewer pixels, and a FIXED
+    #     28px there is a far larger move on the glass -- so a real move would
+    #     silently keep a stale mapping. The bar is a share of the span now.
+    #     RED WHEN REVERTED: a constant bar makes every span give 28.0.
+    _spans47 = {}
+    for span47 in (1165.8, 583.0, 640.0, 1900.0):
+        _spans47[span47] = _Lab47._check_bar(_Bar47(_Map47(3.0, span=span47)))[0]
+    check("the bar on THIS machine's span is still the fitted 28px",
+          abs(_spans47[1165.8] - 28.0) < 0.1,
+          f"{_spans47[1165.8]:.2f}px at a 1165.8px span")
+    check("a camera that sees the screen across half as many pixels gets half "
+          "the bar, so it means the same distance on the glass",
+          abs(_spans47[583.0] - 14.0) < 0.2,
+          f"{_spans47[583.0]:.2f}px at a 583px span, expected ~14")
+    check("...and the bar genuinely VARIES with the span rather than being a "
+          "constant with a span-shaped comment",
+          len(set(round(v, 2) for v in _spans47.values())) == len(_spans47),
+          f"spans {list(_spans47)} gave {[round(v, 2) for v in _spans47.values()]}")
+    check("with no mapping at all it falls back to the fitted pixel figure "
+          "rather than to zero",
+          abs(_Lab47._check_bar(_Bar47(None))[0] - _Lab47.CHECK_TOLERANCE_PX) < 1e-6,
+          f"{_Lab47._check_bar(_Bar47(None))[0]}")
 
     # B. AND IT IS THE RIGHT ONE, fitted to 78 marker readings in his logs:
     #    stationary p90 7.6px and max 25.6px; smallest real move 33.1px.

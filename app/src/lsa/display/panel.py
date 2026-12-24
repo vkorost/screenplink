@@ -304,10 +304,18 @@ def save_record(path, panel: "Panel") -> bool:
     return write_json_atomic(path, record)
 
 
-def measure(app, where, log=None) -> "Panel":
+def measure(app, where, log=None, screen=None) -> "Panel":
     """The one call the app makes: measure, reconcile, record, report.
 
     `app` is the QApplication (or anything with `.primaryScreen()`).
+
+    `screen` is the QScreen to measure, and it should be the one the TARGET
+    WINDOW is on. Omitted, the primary screen is used, which is right on a
+    single-display machine and wrong on any other: a laptop driving a TV
+    measures the laptop, and then every millimetre figure and both self-check
+    bars are scaled to a 13-inch panel while the shooting happens on a 77-inch
+    one, about 6x out, with the log still saying the size was "reported by the
+    display". Found by a cloud review, 2026-12-24.
 
     `where` is the record FILE, or the directory holding it. A file, so the
     caller can redirect it -- the app passes `camera_lab.DISPLAY_PATH`, which
@@ -324,7 +332,8 @@ def measure(app, where, log=None) -> "Panel":
         path = path / DISPLAY_FILE
     live = None
     try:
-        screen = app.primaryScreen() if app is not None else None
+        if screen is None:
+            screen = app.primaryScreen() if app is not None else None
         if screen is not None:
             live = from_screen(screen)
     except Exception:                                        # noqa: BLE001

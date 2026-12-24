@@ -1561,6 +1561,104 @@ class LabView:
             # action itself has already happened either way.
             pass
 
+    def flash_dot(self, x, y, ms: int = 70, radius=None,
+                  brightness=None) -> "tuple[bool, dict]":
+        """Light a red dot on the shooter's screen, where his laser would be.
+
+        NOT A FAKE SHOT. `click` exists beside this and says in its own
+        docstring why it is "NEVER turned into a shot: a tool that could
+        manufacture hits would make every rate this app reports worthless".
+        That rule is right and this obeys it: NOTHING here touches the
+        detector, the shot tracker, the score or any mode. It paints light.
+
+        The camera then photographs that light, the detector decides whether
+        it is a shot, the tracker builds the event, and the live drill scores
+        it -- every one of them for real, through the same path a laser
+        takes. If the dot is too dim, too small, or lands where the camera
+        cannot see, there is no shot, exactly as with the gun. The app has
+        done this at every launch since October: the self test fires twelve
+        of them and measures where they land.
+
+        WHY IT WAS ADDED, 2026-12-23. He said it plainly: "You should be
+        able to simulate the shots at any point on the screen and test
+        without my gun... you can simulate that in the middle and test
+        whether those shots actually result in hits. You can put those shots
+        on the edge of an object, inside those objects, any way you like."
+        He was right, the mechanism already existed, and the only thing
+        missing was a way to reach it -- so every hit-geometry fix of the
+        past two days was handed to him to prove with his trigger finger.
+
+        `ms` is how long the dot stays lit. The default of 70ms is a little
+        over his own median pulse (59ms over 575 logged trigger pulls) and
+        spans two frames at 45fps, which is what the grouper needs to call a
+        run a shot.
+
+        REFUSED WHILE A MEASUREMENT OWNS THE SCREEN (RULES B2): nothing may
+        occlude a screen being measured, and a dot painted over a flash or a
+        self test would corrupt it.
+        """
+        lab = self._lab
+        try:
+            fx, fy = float(x), float(y)
+        except (TypeError, ValueError):
+            return False, {"error": "x and y must be numbers",
+                           "asked_for": {"x": x, "y": y}}
+        win = lab.target_window
+        if win is None:
+            return False, {
+                "error": "there is no target window to light a dot on",
+                "detail": "the dot belongs to the shooter's screen. Open it "
+                          "with F11 on the console, or launch with --target.",
+            }
+        scene = lab.scene
+        layer = scene.get("synthetic") if scene is not None else None
+        if layer is None:
+            return False, {"error": "this build has no synthetic-dot layer"}
+        busy = lab.director.busy_with() if lab.director is not None else None
+        if busy:
+            return False, {
+                "error": "a measurement owns the screen",
+                "running": busy,
+                "detail": "RULES B2: nothing may occlude a screen being "
+                          "measured. Wait for it to finish and ask again.",
+            }
+        ms = max(16, min(1000, int(ms)))
+
+        from PySide6.QtCore import QTimer
+
+        def _light():
+            layer.show_at((fx, fy),
+                          radius=(float(radius) if radius is not None else None),
+                          brightness=(float(brightness)
+                                      if brightness is not None else None))
+            scene.mark_dirty()
+            # Bounded, and from the GUI thread that lit it. A dot left on is
+            # a red patch the detector reports for ever.
+            QTimer.singleShot(ms, lambda: (layer.stop(), scene.mark_dirty()))
+            return {"lit_at": [fx, fy], "ms": ms,
+                    "radius_px": layer.radius,
+                    "brightness": layer.brightness}
+
+        if self._bridge is None:
+            return False, {"error": "no Qt bridge: cannot light a dot"}
+        try:
+            got = self._bridge.run(_light)
+        except Exception as exc:                         # noqa: BLE001
+            return False, {"error": "the GUI thread did not light the dot",
+                           "detail": repr(exc)}
+        # THE DRILL MAY SCORE IT; THE LAG LEARNER MAY NOT LEARN FROM IT.
+        # `pipeline_lag_s` is fitted from how far a shot lands behind the
+        # centre the hit test used, and that residual cannot tell an aiming
+        # choice from a clock error -- so a dot aimed by a script would retune
+        # the hit test. See `CameraLab.SYNTHETIC_QUIET_S`, which is where the
+        # night this cost is written down.
+        lab.note_synthetic_dot()
+        got["note"] = ("light only: the detector, the tracker and the drill "
+                       "all decide for themselves, exactly as for the gun")
+        got["excluded_from"] = ("the pipeline-lag learner, because a scripted "
+                                "aim is not a shooter's aim")
+        return True, got
+
     def click(self, x, y) -> "tuple[bool, dict]":
         """Deliver one left click to the target screen at (x, y). No focus taken.
 

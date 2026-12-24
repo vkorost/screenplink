@@ -4930,6 +4930,112 @@ def main() -> int:
           and _src44.index("p.end()") < _src44.index("self._last_paint"),
           "paintEvent does not set _last_paint after p.end()")
 
+    print("\n48. a dot this app lit itself does not teach the pipeline-lag learner")
+    # THE NIGHT THIS COST. On 2026-12-23, while he slept, a run of `POST /dot`
+    # targeting tests walked his learned lag 165ms -> 139 -> 166 -> 153 -> 134:
+    # +107ms, then -53, then -77, each swing tracking a change in the HARNESS'S
+    # AIMING POLICY and nothing about the machine. `pipeline_lag_s` silently
+    # changes scoring, and the learner's own 2026-11-08 lesson is that it
+    # "cannot tell 'aimed low' from 'clock is late'".
+    import time as _time48
+    from lsa.tools.camera_lab import CameraLab as _CL48
+
+    class _Lab48:
+        """The learner and nothing else. _note_aim_residual touches only these."""
+        LAG_SAMPLES_FLOOR = _CL48.LAG_SAMPLES_FLOOR
+        LAG_MAGAZINES = _CL48.LAG_MAGAZINES
+        LAG_STEP = _CL48.LAG_STEP
+        SYNTHETIC_QUIET_S = _CL48.SYNTHETIC_QUIET_S
+        _lag_samples_needed = _CL48._lag_samples_needed
+        _note_aim_residual = _CL48._note_aim_residual
+        note_synthetic_dot = _CL48.note_synthetic_dot
+
+        def __init__(self):
+            self._lag_samples = []
+            self._synthetic_dot_at = 0.0
+            self._synthetic_dots_lit = 0
+            self.said = []
+            self.lines = []
+
+            class _S:
+                magazine = 6
+                pipeline_lag_s = 0.150
+            self.settings = _S()
+
+            class _Sc:
+                shot_pipeline_lag_s = 0.150
+            self.scene = _Sc()
+
+        def _say_once(self, key, text):
+            self.said.append((key, text))
+
+        def _log(self, text):
+            self.lines.append(text)
+
+        def _paint_pace_note(self):
+            return ""
+
+        def _save_settings(self):
+            self.saved = True
+            return True
+
+    # one shot's worth of evidence: 150px behind a 100px-radius target at
+    # 1000px/s, which qualifies (within one radius across, two along)
+    _MEAS48 = (150.0, 10.0, 1000.0)
+    _NEAR48 = ("t", 150.0, 100.0)
+    _N48 = max(_CL48.LAG_SAMPLES_FLOOR, _CL48.LAG_MAGAZINES * 6)
+
+    _clean48 = _Lab48()
+    for _ in range(_N48):
+        _clean48._note_aim_residual(_MEAS48, _NEAR48)
+    check("with no dot flashed, the learner still learns (the guard has not "
+          "broken the feature it protects)",
+          _clean48.settings.pipeline_lag_s != 0.150 and len(_clean48.lines) == 1,
+          "lag %r, %d log lines" % (_clean48.settings.pipeline_lag_s,
+                                    len(_clean48.lines)))
+
+    _dotted48 = _Lab48()
+    _dotted48.note_synthetic_dot()
+    for _ in range(_N48 * 2):
+        _dotted48._note_aim_residual(_MEAS48, _NEAR48)
+    check("after a flashed dot the learner takes NO sample, so the lag cannot "
+          "move",
+          _dotted48.settings.pipeline_lag_s == 0.150
+          and not _dotted48._lag_samples and not _dotted48.lines,
+          "lag %r, %d samples, %d log lines"
+          % (_dotted48.settings.pipeline_lag_s, len(_dotted48._lag_samples),
+             len(_dotted48.lines)))
+    check("...and it says so once, naming why a scripted aim is not evidence",
+          any(k == "lag-ignores-synthetic" and "aimed by a script" in t
+              for k, t in _dotted48.said),
+          "said: %r" % (_dotted48.said[:2],))
+
+    # A WINDOW, NOT A LATCH: his gun at noon must still teach after a probe at
+    # midnight, or the fix would quietly disable a feature he relies on.
+    _later48 = _Lab48()
+    _later48.note_synthetic_dot()
+    _later48._synthetic_dot_at = (_time48.perf_counter()
+                                  - _CL48.SYNTHETIC_QUIET_S - 1.0)
+    for _ in range(_N48):
+        _later48._note_aim_residual(_MEAS48, _NEAR48)
+    check("once the quiet window has passed, a real shot teaches again",
+          _later48.settings.pipeline_lag_s != 0.150,
+          "lag stayed at %r" % (_later48.settings.pipeline_lag_s,))
+
+    check("the quiet window covers the pipeline with room to spare",
+          _CL48.SYNTHETIC_QUIET_S >= 1.0,
+          "SYNTHETIC_QUIET_S = %r" % (_CL48.SYNTHETIC_QUIET_S,))
+
+    # THE WIRING. A guard nothing calls is a comment: view.flash_dot must
+    # actually tell the lab, or the learner never knows a dot was lit.
+    import inspect as _insp48
+    from lsa.introspect.view import LabView as _RV48
+    _src48 = _insp48.getsource(_RV48.flash_dot)
+    check("introspect.view.flash_dot calls note_synthetic_dot, so the guard is "
+          "reachable from the only route that lights a dot",
+          "note_synthetic_dot()" in _src48,
+          "flash_dot does not notify the lab")
+
     print()
     if all(checks):
 

@@ -83,6 +83,22 @@ def routes_for(view) -> dict:
         ok, payload = view.click(x, y)
         return (200 if ok else 409), JSON, payload
 
+    def dot(query, body):
+        x, y = query.get("x"), query.get("y")
+        if (x is None or y is None) and body:
+            import json
+            try:
+                data = json.loads(body.decode("utf-8"))
+                x, y = data.get("x", x), data.get("y", y)
+            except Exception:                            # noqa: BLE001
+                pass
+        ok, payload = view.flash_dot(
+            x, y,
+            ms=_int(query.get("ms"), 70),
+            radius=query.get("radius"),
+            brightness=query.get("brightness"))
+        return (200 if ok else 409), JSON, payload
+
     def index(query, body):
         return 200, JSON, {
             "app": "lsa camera lab introspection",
@@ -129,6 +145,15 @@ def routes_for(view) -> dict:
                                             "pixels, no focus stolen. A CLICK, "
                                             "never a shot: nothing reaches the "
                                             "score or the hit rate",
+                "POST /dot?x=960&y=540&ms=70": "light a red dot on the "
+                    "shooter's screen at those pixels, as his "
+                    "laser would. LIGHT ONLY: nothing touches the detector, "
+                    "the tracker, the score or any drill. The camera "
+                    "photographs it and the real pipeline decides whether it "
+                    "is a shot and whether it hit, exactly as for the gun -- "
+                    "so a dot too dim, too small, or outside the camera's "
+                    "view scores nothing. This is how a hit test is checked "
+                    "without him",
             },
             "no_writes": "no camera control is ever written from here; a "
                          "single exposure write has hung this camera for 272s",
@@ -150,6 +175,7 @@ def routes_for(view) -> dict:
         ("GET", "/screen.png"): screen_png,
         ("POST", "/key"): key,
         ("POST", "/click"): click,
+        ("POST", "/dot"): dot,
     }
 
 

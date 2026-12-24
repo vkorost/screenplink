@@ -183,6 +183,64 @@ TOOLS: dict = {
         },
         "kind": "json",
     },
+    "flash_dot": {
+        "route": ("POST", "/dot"),
+        # EVERY DESCRIPTION IS THE INDEX ENTRY VERBATIM, as `click`'s are.
+        # `test_mcp` requires it so the tool and the app's own index
+        # cannot drift: one of them changing alone is a lie about the
+        # other, and nobody would notice.
+        "description": "light a red dot on the shooter's screen at those pixels, as his "
+                "laser would. LIGHT ONLY: nothing touches the detector, "
+                "the tracker, the score or any drill. The camera "
+                "photographs it and the real pipeline decides whether it "
+                "is a shot and whether it hit, exactly as for the gun -- "
+                "so a dot too dim, too small, or outside the camera's "
+                "view scores nothing. This is how a hit test is checked "
+                "without him",
+        "params": {
+            "x": ("number", "light a red dot on the shooter's screen at those pixels, as his "
+                "laser would. LIGHT ONLY: nothing touches the detector, "
+                "the tracker, the score or any drill. The camera "
+                "photographs it and the real pipeline decides whether it "
+                "is a shot and whether it hit, exactly as for the gun -- "
+                "so a dot too dim, too small, or outside the camera's "
+                "view scores nothing. This is how a hit test is checked "
+                "without him"),
+            "y": ("number", "light a red dot on the shooter's screen at those pixels, as his "
+                "laser would. LIGHT ONLY: nothing touches the detector, "
+                "the tracker, the score or any drill. The camera "
+                "photographs it and the real pipeline decides whether it "
+                "is a shot and whether it hit, exactly as for the gun -- "
+                "so a dot too dim, too small, or outside the camera's "
+                "view scores nothing. This is how a hit test is checked "
+                "without him"),
+            "ms": ("number", "light a red dot on the shooter's screen at those pixels, as his "
+                "laser would. LIGHT ONLY: nothing touches the detector, "
+                "the tracker, the score or any drill. The camera "
+                "photographs it and the real pipeline decides whether it "
+                "is a shot and whether it hit, exactly as for the gun -- "
+                "so a dot too dim, too small, or outside the camera's "
+                "view scores nothing. This is how a hit test is checked "
+                "without him"),
+            "radius": ("number", "light a red dot on the shooter's screen at those pixels, as his "
+                "laser would. LIGHT ONLY: nothing touches the detector, "
+                "the tracker, the score or any drill. The camera "
+                "photographs it and the real pipeline decides whether it "
+                "is a shot and whether it hit, exactly as for the gun -- "
+                "so a dot too dim, too small, or outside the camera's "
+                "view scores nothing. This is how a hit test is checked "
+                "without him"),
+            "brightness": ("number", "light a red dot on the shooter's screen at those pixels, as his "
+                "laser would. LIGHT ONLY: nothing touches the detector, "
+                "the tracker, the score or any drill. The camera "
+                "photographs it and the real pipeline decides whether it "
+                "is a shot and whether it hit, exactly as for the gun -- "
+                "so a dot too dim, too small, or outside the camera's "
+                "view scores nothing. This is how a hit test is checked "
+                "without him"),
+        },
+        "kind": "json",
+    },
 }
 
 # Routes the app serves that have NO tool, each with the reason. The test fails

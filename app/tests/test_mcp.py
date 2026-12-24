@@ -78,7 +78,7 @@ import lsa.mcp as mcp                                         # noqa: E402
 # could be captured from the app itself. The number is pinned rather than
 # computed on purpose: a route appearing without anyone noticing is how an
 # endpoint ships undocumented and unmeasured.
-check(len(ROUTES) == 15, "the app serves 15 routes (this suite was written "
+check(len(ROUTES) == 16, "the app serves 16 routes (this suite was written "
       "against that)", f"it now serves {len(ROUTES)}: read the new ones")
 
 
@@ -133,12 +133,27 @@ check(mcp.PRINCIPLE == INDEX["principle"],
 check(INDEX["principle"] in mcp.INSTRUCTIONS,
       "the principle is carried in the server's instructions")
 
-# Writes: the only tools that act are the two that post to the TARGET WINDOW.
+# Writes: the only tools that act are the three that post to the TARGET WINDOW.
 posting = sorted(s["route"][1] for s in mcp.TOOLS.values()
                  if s["route"][0] != "GET")
-check(posting == ["/click", "/key"],
-      "only /key and /click are non-GET tools; nothing can reach a camera "
-      "control", f"got {posting}")
+check(posting == ["/click", "/dot", "/key"],
+      "only /key, /click and /dot are non-GET tools; nothing can reach a "
+      "camera control", f"got {posting}")
+# `/dot` JOINED THEM ON 2026-12-23, deliberately and with its reason here.
+# It lights a red dot on the target screen and does nothing else: it cannot
+# write a camera control, and it CANNOT MANUFACTURE A HIT, which is the rule
+# `click` states in its own docstring -- "a tool that could manufacture hits
+# would make every rate this app reports worthless". The dot is light. The
+# detector, the tracker and the drill each decide for themselves, exactly as
+# they do for his laser, so a dot too dim or outside the camera's view scores
+# nothing at all.
+#
+# It exists because he said: "You should be able to simulate the shots at any
+# point on the screen and test without my gun... You can put those shots on
+# the edge of an object, inside those objects, any way you like." Every
+# hit-geometry fix of 2026-12-22 and 23 had been handed to him to prove with
+# his trigger finger while this mechanism sat in the app, reachable only by
+# the self test.
 check(not any("exposure" in n or "control" in n or "camera" in n
               for n in mcp.TOOLS), "no tool is named for a camera control")
 
@@ -402,7 +417,7 @@ note(">>", {"jsonrpc": "2.0", "id": 3, "method": "tools/list"})
 r = c.rpc("tools/list")
 note("<<", r)
 tools = {t["name"]: t for t in (r or {}).get("result", {}).get("tools", [])}
-check(set(tools) == set(mcp.TOOLS) and len(tools) == 12,
+check(set(tools) == set(mcp.TOOLS) and len(tools) == 13,
       "tools/list names every tool and no other", f"{sorted(tools)}")
 for name, spec in mcp.TOOLS.items():
     t = tools.get(name, {})

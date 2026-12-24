@@ -4379,6 +4379,241 @@ def main() -> int:
     check("no other test file queries the live desktop (window_at / EnumWindows / WindowFromPoint)",
           not _desk43, str(_desk43))
 
+    # 47. THE MOVE CHECK MUST NOT PUNISH PRECISION (2026-12-23).
+    # He asked for a demonstration: start the app three times without touching
+    # the camera, and watch it keep the calibration. It did not.
+    #
+    #   launch 1   markers 3.9 and 5.1px   bar  4.5px   REMEASURED
+    #              -> replaced a 1.35mm mapping with a 5.98mm one
+    #   launch 2   markers 2.1 and 7.3px   bar 20.0px   kept
+    #   launch 3   markers 1.8 and 7.8px   bar 20.0px   kept
+    #
+    # The camera moved no more in launches 2 and 3 -- the markers were
+    # FURTHER out. Only the bar moved, because it was `1.5 x the mapping's own
+    # held-out median`, which inverts the incentive: a good mapping sets a
+    # tight bar and is discarded, a bad one sets a loose bar and is kept for
+    # ever. The app then locked in the worse mapping it had just produced.
+    from lsa.tools.camera_lab import CameraLab as _Lab47
+
+    class _Map47:
+        def __init__(self, median_px, as_dict=True):
+            self.held_out = ({"median_px": median_px} if as_dict
+                             else type("H", (), {"median_px": median_px})())
+
+    class _Bar47:
+        CHECK_TOLERANCE_PX = _Lab47.CHECK_TOLERANCE_PX
+        DOWNGRADE_FACTOR = _Lab47.DOWNGRADE_FACTOR
+        # Carried so that a bar which goes back to reading the mapping turns
+        # this check RED rather than crashing the suite. A fault that makes a
+        # check explode has not been caught by it.
+        _held_out_median = staticmethod(_Lab47._held_out_median)
+
+        def __init__(self, mapping):
+            self.mapping = mapping
+
+    # A. THE BAR NO LONGER DEPENDS ON THE MAPPING. Same question, same
+    #    answer, whatever the saved mapping's own precision.
+    bars47 = {}
+    for med47 in (0.8, 3.0, 5.7, 13.4, 40.0, None):
+        lab47 = _Bar47(_Map47(med47) if med47 else None)
+        bars47[med47] = _Lab47._check_bar(lab47)[0]
+    check("the move check uses ONE bar whatever the mapping's own accuracy, "
+          "so a good calibration is no longer the thing that gets it thrown "
+          "away", len(set(bars47.values())) == 1,
+          f"held-out {list(bars47)} gave bars {sorted(set(bars47.values()))}")
+
+    # B. AND IT IS THE RIGHT ONE, fitted to 78 marker readings in his logs:
+    #    stationary p90 7.6px and max 25.6px; smallest real move 33.1px.
+    bar47 = _Lab47.CHECK_TOLERANCE_PX
+    check("a stationary camera's worst recorded scatter is inside the bar",
+          bar47 > 25.6, f"bar {bar47}px against a stationary max of 25.6px")
+    check("...and the smallest real camera move on record is still outside it",
+          bar47 < 33.1, f"bar {bar47}px against the smallest real move, 33.1px")
+    check("the launches he demonstrated would now all KEEP the mapping",
+          all(w <= bar47 for w in (5.1, 7.3, 7.8)),
+          "5.1, 7.3 and 7.8px were his three worst markers")
+
+    # C. A REMEASUREMENT MAY NOT MAKE IT WORSE. Driven, not read.
+    class _Down47:
+        DOWNGRADE_FACTOR = _Lab47.DOWNGRADE_FACTOR
+        _held_out_median = staticmethod(_Lab47._held_out_median)
+
+        def __init__(self):
+            self.mapping = None
+            self.said = []
+            self._mapping_measured_now = False
+            self._check_confirmed = True
+
+        def _log(self, s): self.said.append(s)
+        def _push_detector(self): pass
+        def _update_playable(self, m): pass
+        def _restore_sensitivity(self): pass
+        def _apply_preset(self, *a, **k): pass
+        def _set_status(self, *a, **k): pass
+        def _after_calibration_ready(self): pass
+
+    # His actual numbers: 1.35mm (3.0px) replaced by 5.98mm (13.4px).
+    d47 = _Down47()
+    refused = _Lab47._is_a_downgrade(d47, _Map47(3.0), 13.4, 0.447)
+    check("a remeasurement 4.5x worse than the mapping it replaces is "
+          "REFUSED -- this is the 1.35mm -> 5.98mm swap he demonstrated",
+          refused is True)
+    check("...and the old mapping is the one left in place",
+          d47.mapping is not None and
+          _Lab47._held_out_median(d47.mapping) == 3.0,
+          str(d47.mapping))
+    check("...and it says so, with both numbers",
+          any("13.4" in s and "3.0" in s for s in d47.said), str(d47.said))
+
+    # An honest remeasurement that is merely NOT BETTER must still be taken:
+    # two measurements of one pose differ, and only a clear downgrade is
+    # refused.
+    for new47, expect47, why47 in ((3.0, False, "identical"),
+                                   (4.5, False, "1.5x, inside the 1.6x bar"),
+                                   (2.0, False, "better"),
+                                   (6.0, True, "2x, past the bar")):
+        d = _Down47()
+        got47 = _Lab47._is_a_downgrade(d, _Map47(3.0), new47, 0.447)
+        check(f"a remeasurement at {new47:g}px against 3.0px is "
+              f"{'refused' if expect47 else 'accepted'} ({why47})",
+              got47 is expect47, f"got refused={got47}")
+
+    # C2. AND THE GUARD IS ACTUALLY CALLED. Everything above proves the
+    #     function is right; none of it would notice if nobody invoked it,
+    #     which is how `display/power.py` shipped a whole release inert in
+    #     November. Found by injecting exactly that fault and watching this
+    #     section stay green.
+    import inspect as _in47b
+    _adopt47 = _in47b.getsource(_Lab47._report_pattern_check)
+    check("the mapping-adoption path actually consults the downgrade guard",
+          "_is_a_downgrade(" in _adopt47,
+          "a perfect guard nobody calls is the same as no guard")
+    check("...and it consults it BEFORE adopting the new mapping, not after",
+          _adopt47.index("_is_a_downgrade(") < _adopt47.index("self.mapping = mapping"),
+          "checking after the swap would report a downgrade it had already made")
+
+    # C3. A KEPT MAPPING THAT NO LONGER LANDS SHOTS IS REMEASURED.
+    #     The widened bar in A/B stops good mappings being thrown away, and
+    #     in doing so it waves through a SUBTLE move -- which he produced
+    #     within one launch by replugging the camera:
+    #
+    #        stationary that evening      markers up to  7.8px
+    #        after his subtle move        markers       12.1px
+    #        a stationary outlier         markers       25.6px
+    #
+    #     No bar accepts 25.6 and rejects 12.1. But the SELF TEST is not a
+    #     proxy -- twelve dots at known places -- and it separated the same
+    #     two cases cleanly: 7.7mm when the mapping fits, 20.5mm when stale.
+    from lsa.selfcheck import error_bars as _bars47
+    _ready47, _ = _bars47(3802.0, 0.447133)
+    _trig47 = _ready47 * _Lab47.STALE_MAPPING_FACTOR
+
+    class _Chk47:
+        def __init__(self, err):
+            self.error_mm = err
+            self.screen_width_px = 3802.0
+            self.mm_per_px = 0.447133
+
+    class _Rep47:
+        def __init__(self, blocked=False):
+            from lsa.selfcheck import Verdict as _V
+            self.verdict = _V.BLOCKED if blocked else _V.DEGRADED
+
+    class _Stale47:
+        STALE_MAPPING_FACTOR = _Lab47.STALE_MAPPING_FACTOR
+
+        def __init__(self, confirmed=True, mapping=object(), done=False):
+            self._check_confirmed = confirmed
+            self.mapping = mapping
+            self._stale_remeasured = done
+            self._mapping_to_beat = None
+            self.said = []
+            self.scheduled = []
+
+        def _log(self, s): self.said.append(s)
+        def _apply_preset(self, *a, **k): pass
+        def _calibrate_if_needed(self): self.scheduled.append("recalibrate")
+
+    import lsa.tools.camera_lab as _cl47
+    _rt47 = _cl47.QTimer
+
+    class _T47:
+        booked = []
+        @staticmethod
+        def singleShot(ms, fn): _T47.booked.append(ms)
+
+    _cl47.QTimer = _T47
+    try:
+        # HIS TWO ACTUAL LAUNCHES, through the real method.
+        for err47, expect47, label47 in (
+                (7.19, False, "a good launch"),
+                (8.96, False, "the worst confirmed-good launch that evening"),
+                (20.52, True, "the stale mapping after his subtle move")):
+            s47 = _Stale47()
+            _T47.booked = []
+            got = _Lab47._remeasure_if_stale(s47, _Chk47(err47), _Rep47())
+            check(f"{label47} at {err47}mm is "
+                  f"{'remeasured' if expect47 else 'left alone'} "
+                  f"(trigger {_trig47:.1f}mm)",
+                  got is expect47, f"got {got}")
+            if expect47:
+                check("...and the old mapping is kept as the one to beat, so "
+                      "a worse remeasurement is still refused",
+                      s47._mapping_to_beat is not None and s47.mapping is None)
+                check("...and it says what it measured and against what",
+                      any("20.5mm" in x and "9.0mm" in x for x in s47.said),
+                      str(s47.said))
+
+        # NEVER TWICE, and never on a mapping measured this launch.
+        check("a mapping MEASURED this launch is never remeasured on its own "
+              "self test -- that is a different fault and would loop",
+              _Lab47._remeasure_if_stale(
+                  _Stale47(confirmed=False), _Chk47(20.52), _Rep47()) is False)
+        check("and it happens at most once a session",
+              _Lab47._remeasure_if_stale(
+                  _Stale47(done=True), _Chk47(20.52), _Rep47()) is False)
+        check("a BLOCKED launch is left alone: recalibrating through a dud "
+              "camera only measures the dud",
+              _Lab47._remeasure_if_stale(
+                  _Stale47(), _Chk47(20.52), _Rep47(blocked=True)) is False)
+        check("and a launch with no measured error at all is left alone",
+              _Lab47._remeasure_if_stale(
+                  _Stale47(), _Chk47(None), _Rep47()) is False)
+    finally:
+        _cl47.QTimer = _rt47
+
+    # AND IT IS WIRED IN. Everything above proves the method is right and
+    # none of it would notice if nobody called it.
+    _pub47 = _in47b.getsource(_Lab47._publish_verdict)
+    check("the verdict path actually calls the stale-mapping remeasure",
+          "_remeasure_if_stale(" in _pub47,
+          "a correct method nobody calls is the same as no method")
+    check("...and returns without publishing when it fires, so a verdict for "
+          "a mapping about to be replaced is never announced",
+          "return" in _pub47[_pub47.index("_remeasure_if_stale("):
+                             _pub47.index("_remeasure_if_stale(") + 120])
+
+    # And the trigger must be a SHARE OF THE SCREEN, not millimetres typed in:
+    # a 5mm bar fitted on a 42-inch monitor called his 77-inch panel degraded
+    # while it shot 74% (2026-12-20).
+    _small47, _ = _bars47(1920.0, 0.27)
+    check("the stale trigger scales with the screen, as the ready bar does",
+          abs(_small47 - _ready47) > 1.0,
+          f"77-inch ready {_ready47:.1f}mm vs 1080p {_small47:.1f}mm")
+
+    # D. AND NEVER WHEN THE CAMERA REALLY MOVED. Then the old mapping
+    #    describes a view that no longer exists, and restoring it would be
+    #    the 2026-10-16 fault of carrying one pose's facts onto another.
+    import inspect as _in47
+    _moved47 = _in47.getsource(_Lab47._on_mapping_checked)
+    where47 = _moved47.index("really_moved")
+    moved_branch = _moved47[where47:_moved47.index("self.mapping = None")]
+    check("the mapping is only stashed on the branch where the camera has "
+          "NOT moved, and explicitly cleared on the branch where it has",
+          moved_branch.count("self._mapping_to_beat = None") == 1
+          and moved_branch.count("self._mapping_to_beat = self.mapping") == 1,
+          "a stash surviving a real move would restore a dead pose")
+
     # 46. ONE FAINT PROBE IS NOT A BROKEN CAMERA (2026-12-23).
     # His report: "from time to time, the game reports that it is remeasuring,
     # that the camera failed, and I don't think that that has any merits

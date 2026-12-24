@@ -112,6 +112,7 @@ from lsa.audio.listener import (OWN_UNPROTECTED, ClickListener,               # 
 # check for a formatting preference.
 from lsa.selfcheck import MARGIN_READY, SelfCheck, Verdict, assess            # noqa: E402
 from lsa.selfcheck import camera_not_delivering, voice_line_for               # noqa: E402
+from lsa.selfcheck import error_bars as _error_bars                           # noqa: E402
 from lsa import exposure as expo                                              # noqa: E402
 from lsa import playarea                                                     # noqa: E402
 from lsa.calibrate.flash import FlashWindow                                   # noqa: E402
@@ -754,6 +755,16 @@ class CameraLab(QMainWindow):
         # nothing. The mapping is replaced every session by design; the
         # falloff is not, because the camera has not moved.
         self._prev_pose: dict[str, object] = {}
+        # The mapping a pending remeasurement has to beat, set ONLY when the
+        # two-marker check failed while the camera had demonstrably not
+        # moved. See `_is_a_downgrade`. Declared here, not read with a
+        # default: a `getattr(self, "_x", None)` hides a missing assignment
+        # behind a plausible value and `test_rules` holds that at zero here.
+        self._mapping_to_beat = None
+        # One self-test-driven remeasurement per session. A fresh mapping
+        # that still reads badly is a different fault, and asking again
+        # would be the unbounded retry `test_rules` refuses.
+        self._stale_remeasured = False
         self._capture_pose_facts()
         self._grid_points: list[tuple[float, float]] = []
         self._grid_samples: list[Sample] = []
@@ -5049,6 +5060,10 @@ class CameraLab(QMainWindow):
         really_moved = self._camera_moved()
         if really_moved:
             self._prev_pose = {}
+            # Void, with the pose it described. Cleared explicitly rather
+            # than left from a previous check: a stale one here would
+            # restore a mapping for a view that no longer exists.
+            self._mapping_to_beat = None
             self.voice.say("v_camera_moved")
             self._log("  the camera has moved, so the sensitivity and dot "
                       "size measured at the old position are discarded with "
@@ -5060,6 +5075,16 @@ class CameraLab(QMainWindow):
                       "MAPPING drifting, not the camera. Remeasuring the "
                       "mapping and KEEPING the sensitivity and dot size "
                       "learned from real shots at this position.")
+            # AND KEEPING THE MAPPING ITSELF, until something better arrives.
+            # A remeasurement at the SAME pose is an attempt to improve on
+            # this one; if it comes out materially worse there is no reason
+            # on earth to adopt it. On 2026-12-23 one replaced a 1.35mm
+            # mapping with a 5.98mm one and the app kept the worse of the
+            # two without ever comparing them, having both numbers in hand.
+            # Only on this branch: a camera that HAS moved makes the old
+            # mapping void whatever its error was, and restoring it would be
+            # the 2026-10-16 fault of carrying one pose's facts onto another.
+            self._mapping_to_beat = self.mapping
         self.mapping = None
         self._apply_preset("laser", with_exposure=True)
         QTimer.singleShot(400, self._calibrate_if_needed)
@@ -6247,6 +6272,11 @@ class CameraLab(QMainWindow):
         usable = verdict.usable
         if not usable:
             self._pat_reject(mapping, med, worst_d, mm_per_px, verdict.why)
+            return
+        # A REMEASUREMENT AT THE SAME POSE MAY NOT MAKE THINGS WORSE.
+        beaten = self._mapping_to_beat
+        self._mapping_to_beat = None        # one remeasurement, one chance
+        if beaten is not None and self._is_a_downgrade(beaten, med, mm_per_px):
             return
         self.mapping = mapping
         self._mapping_measured_now = True   # measured here, not loaded
@@ -10019,28 +10049,18 @@ class CameraLab(QMainWindow):
     # drifted ~4 px read 3.4-4.0 px, was ACCEPTED at the old 5.0, and cost every
     # self test ~2 mm (3.3 -> 5.4 mm: READY became 'degraded'). A fresh calibration
     # took it straight back to 3.6 mm and READY.
-    CHECK_TOLERANCE_PX = 2.5
-    # ...AS A FLOOR, NOT AS THE WHOLE BAR. A mapping cannot predict its own
-    # markers more accurately than it fits, and this one measured a fixed
-    # 2.5px against mappings whose held-out median was 0.8-1.1px. His
-    # mapping on 2026-12-16 measured a held-out median of 2.98px and a worst
-    # of 9.65px, so the check could essentially never pass: it recalibrated,
-    # produced another ~3px mapping, and failed again on the next launch.
-    # Every launch that evening paid about twenty-five seconds for it.
-    #
-    # Reported by him: "I did not move the camera but the app went to
-    # calibrating anyway; what is going on there?" and, earlier, "when the
-    # camera did not move I don't want to waste the time for calibration."
-    #
-    # So the bar is now the mapping's OWN measured accuracy, with the old
-    # constant as a floor. The factor is deliberately small: the question is
-    # "is this the same pose", and a real move measures 194px and 512px in
-    # this log's own history, which is tens of times any bar this can set.
-    CHECK_TOLERANCE_FACTOR = 1.5
-    # And a ceiling, so a hopeless mapping cannot make the check vacuous.
-    # A mapping this far out is not one to keep anyway, and the held-out
-    # judge withdraws it long before here.
-    CHECK_TOLERANCE_MAX_PX = 20.0
+    # 2.5px ORIGINALLY, then `1.5 x the mapping's own held-out median`, and
+    # now 28px FIXED. The full reasoning is at `_check_bar`; in one line:
+    # deriving the bar from the mapping's own precision punishes precision,
+    # because a good mapping then sets a tight bar and is discarded while a
+    # bad one sets a loose bar and is kept. Measured over 78 markers in this
+    # machine's logs: stationary max 25.6px, smallest real move 33.1px.
+    CHECK_TOLERANCE_PX = 28.0
+    # A REMEASUREMENT MAY NOT MAKE THE MAPPING WORSE THAN THIS MUCH. See
+    # `_mapping_is_a_downgrade`. On 2026-12-23 a remeasurement replaced a
+    # 1.35mm mapping with a 5.98mm one and the app kept the worse of the two
+    # without ever comparing them -- it had both numbers in hand.
+    DOWNGRADE_FACTOR = 1.6
     CHECK_MARGIN = 0.08          # in from the screen edge, as the grid is
 
     def start_mapping_check(self, then=None) -> None:
@@ -10657,30 +10677,124 @@ class CameraLab(QMainWindow):
                        f"screen), past the {bar:.1f}px bar ({why}). "
                        f"Remeasuring.")
 
+    @staticmethod
+    def _held_out_median(mapping) -> "float | None":
+        """A mapping's held-out median in px, however it is carried.
+
+        A mapping read back from disk carries `held_out` as a plain dict and
+        one measured this session carries it as a `HeldOut`. Reading only the
+        attribute once made the adaptive bar silently inert on exactly the
+        launch it existed for; that fault is not repeated here.
+        """
+        held = getattr(mapping, "held_out", None) if mapping is not None else None
+        if held is None:
+            return None
+        v = (held.get("median_px") if isinstance(held, dict)
+             else getattr(held, "median_px", None))
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            return None
+        return v if v > 0 else None
+
+    def _is_a_downgrade(self, beaten, med: float, mm_per_px: float) -> bool:
+        """Is this fresh mapping materially worse than the one it replaces?
+
+        ONLY ASKED WHEN THE CAMERA HAS NOT MOVED. At the same pose a
+        remeasurement is an attempt to IMPROVE on what is already there, so
+        adopting a worse result is pure loss -- and the app had both numbers
+        and never compared them.
+
+        Measured on his machine, 2026-12-23: the two-marker bar was derived
+        from the mapping's own precision, so a 1.35mm mapping set a 4.5px bar,
+        one marker missed it by 0.6px, and the remeasurement that followed
+        produced 5.98mm. The next two launches then KEPT the 5.98mm mapping,
+        because a worse mapping buys a looser bar. The fixed bar at
+        `_check_bar` stops most of that; this stops the rest.
+
+        `DOWNGRADE_FACTOR` is 1.6 rather than 1.0 so ordinary run-to-run
+        variation still gets through: two honest measurements of the same
+        pose differ, and a mapping may only be REFUSED when it is clearly
+        worse, never merely when it is not better. 5.98 against 1.35 is 4.4x.
+        """
+        was = self._held_out_median(beaten)
+        if was is None:
+            return False                    # nothing to compare against
+        if med <= was * self.DOWNGRADE_FACTOR:
+            return False
+        def mm(px):
+            return f" ({px * mm_per_px:.2f}mm)" if mm_per_px else ""
+        self.mapping = beaten
+        self._mapping_measured_now = True   # tested against this pose today
+        self._check_confirmed = False
+        self._log(
+            f"  KEEPING THE OLD MAPPING: this remeasurement came out at "
+            f"{med:.1f}px{mm(med)} held-out against the saved one's "
+            f"{was:.1f}px{mm(was)} -- {med / was:.1f}x worse, past the "
+            f"{self.DOWNGRADE_FACTOR:g}x bar. The camera has not moved, so a "
+            f"remeasurement at this pose was only ever an attempt to improve "
+            f"on what was already there, and this is not an improvement.")
+        self._push_detector()
+        self._update_playable(self.mapping)
+        self._restore_sensitivity()
+        self._apply_preset("laser", with_exposure=True)
+        self._set_status(
+            "CALIBRATION KEPT  -  the remeasurement was worse",
+            f"The saved mapping fits to {was:.1f}px and the new one to "
+            f"{med:.1f}px, so the saved one was kept. Press C to force a "
+            f"fresh measurement.",
+            "#17331c", "#7fe08a", "#2e6b38")
+        self._after_calibration_ready()
+        return True
+
     def _check_bar(self) -> "tuple[float, str]":
         """How far a marker may sit from its prediction, and WHY that far.
 
-        Derived from the mapping's own held-out error rather than fixed, so
-        the check asks "is this the same pose" instead of "is this mapping
-        better than the one this constant was measured against". See
-        `CHECK_TOLERANCE_FACTOR`.
+        FIXED, AND MEASURED FROM A STATIONARY CAMERA. The question this check
+        asks is "has the camera moved", and the only honest answer comes from
+        how far markers scatter when it has NOT. That is a property of the
+        marker finder and the sensor, not of the mapping's precision.
+
+        WHY IT IS NO LONGER DERIVED. The bar used to be
+        `1.5 x the mapping's own held-out median`, which inverts the
+        incentive: a GOOD mapping sets a TIGHT bar and is thrown away on
+        ordinary noise, while a BAD one sets a LOOSE bar and is kept for
+        ever. Demonstrated on his own machine on 2026-12-23, three launches,
+        camera untouched:
+
+            launch 1   markers 3.9 and 5.1px   bar  4.5px   REMEASURED
+                       -> replaced a 1.35mm mapping with a 5.98mm one
+            launch 2   markers 2.1 and 7.3px   bar 20.0px   kept
+            launch 3   markers 1.8 and 7.8px   bar 20.0px   kept
+
+        The camera moved no more in launches 2 and 3 -- the markers were
+        further out. Only the bar changed, because launch 1's remeasurement
+        had made the mapping worse and a worse mapping buys a looser bar.
+        His words: "it should detect that the camera did not move".
+
+        THE NUMBER, from 78 marker measurements in this machine's own logs,
+        which fall into two populations with a clean gap between them:
+
+            camera stationary   n=55   p50 2.9px   p90 7.6px   max  25.6px
+            camera had moved    n=23                           min  33.1px
+
+        28px sits in that gap. It accepts every stationary reading on record
+        and rejects every real move on record, including the two of
+        2026-12-20 when the mount shifted twice in one evening (112px and
+        more). The old fixed 2.5px predates these measurements and was below
+        even the stationary median, which is why it was replaced by the
+        derivation this replaces in turn.
+
+        AND IT IS NOT THE ONLY EVIDENCE. The screen-outline check answers the
+        same question independently, and on launch 1 it said plainly that the
+        camera had not moved -- and was overruled by this bar. A marker bar
+        wide enough to trust means the two instruments can finally agree.
         """
-        held = getattr(self.mapping, "held_out", None) if self.mapping else None
-        # A MAPPING READ BACK FROM DISK CARRIES THIS AS A PLAIN DICT, and one
-        # measured in this session carries it as a `HeldOut`. Reading only the
-        # attribute made the adaptive bar silently inert on exactly the launch
-        # it exists for -- the one that loads a saved mapping. Caught by its
-        # own log line saying "no held-out error recorded" on a mapping whose
-        # file plainly records one.
-        median = (held.get("median_px") if isinstance(held, dict)
-                  else getattr(held, "median_px", None)) if held is not None else None
-        if not median or median <= 0:
-            return self.CHECK_TOLERANCE_PX, "no held-out error recorded"
-        bar = min(self.CHECK_TOLERANCE_MAX_PX,
-                  max(self.CHECK_TOLERANCE_PX,
-                      self.CHECK_TOLERANCE_FACTOR * float(median)))
-        return bar, (f"{self.CHECK_TOLERANCE_FACTOR:g}x this mapping's own "
-                     f"held-out median of {float(median):.1f}px")
+        return self.CHECK_TOLERANCE_PX, (
+            f"a fixed {self.CHECK_TOLERANCE_PX:g}px, measured from how far "
+            f"markers scatter when the camera has NOT moved (p90 7.6px, max "
+            f"25.6px over 55 readings) against the smallest real move on "
+            f"record, 33.1px")
 
     # -- measuring the exposure with the emulated shot ------------------------
     #
@@ -11399,10 +11513,81 @@ class CameraLab(QMainWindow):
         except Exception as exc:                         # noqa: BLE001
             self._log(f"  could not measure the target screen ({exc!r})")
 
+    #: How far past the READY bar the self test's own position error has to
+    #: sit before a KEPT mapping is remeasured without being asked. See
+    #: `_remeasure_if_stale`.
+    STALE_MAPPING_FACTOR = 1.5
+
+    def _remeasure_if_stale(self, c, report) -> bool:
+        """A kept mapping that no longer lands shots is remeasured, not reported.
+
+        WHY THE MARKER CHECK CANNOT DO THIS. The two-marker check asks a
+        proxy question -- do two markers sit where the mapping predicts --
+        and on 2026-12-23 it was shown to lack the resolution for a subtle
+        move. He replugged the camera, nudging it slightly, and measured:
+
+            stationary, that evening      markers up to  7.8px
+            after his subtle move         markers       12.1px
+            a stationary outlier on record              25.6px
+
+        No bar accepts 25.6 and rejects 12.1. The proxy is blunt, and
+        tightening it is what made it discard good mappings for a week.
+
+        THE SELF TEST IS NOT A PROXY. It fires twelve dots at known places
+        and measures where they land, which is the quantity the shooter
+        actually experiences. It separated the same two cases cleanly:
+
+            mapping fits                  7.7mm median error
+            mapping stale after the move  20.5mm
+
+        And the app already had that number, already graded it, and asked
+        HIM to press G. His ruling, given the numbers: remeasure it.
+
+        THE TRIGGER IS A SHARE OF THE SCREEN, not millimetres typed in. The
+        READY bar is already screen-relative (2026-12-20: a 5mm bar fitted
+        on a 42-inch monitor called a 77-inch panel degraded while it shot
+        74%). 1.5x it sits midway between the 8.96mm a confirmed-good
+        launch measured that evening and the 20.5mm a stale one did.
+
+        ONLY A MAPPING THAT WAS KEPT, NEVER ONE JUST MEASURED. A fresh
+        mapping that still reads badly is a different fault -- the camera,
+        the panel, the room -- and remeasuring it again would be a loop.
+        ONCE PER SESSION, for the same reason.
+        """
+        if self._stale_remeasured or not self._check_confirmed:
+            return False
+        if self.mapping is None or report.verdict is Verdict.BLOCKED:
+            return False
+        err = getattr(c, "error_mm", None)
+        if err is None:
+            return False
+        ready_mm, _degraded_mm = _error_bars(c.screen_width_px, c.mm_per_px)
+        trigger = ready_mm * self.STALE_MAPPING_FACTOR
+        if err <= trigger:
+            return False
+        self._stale_remeasured = True
+        self._log(
+            f"  THE KEPT MAPPING NO LONGER LANDS SHOTS: the self test "
+            f"measured {err:.1f}mm of position error against a {ready_mm:.1f}mm "
+            f"ready bar for this screen, past the {trigger:.1f}mm mark. The "
+            f"two markers agreed with the mapping, so the move was too small "
+            f"for them to see -- but twelve dots at known places are not a "
+            f"proxy. Remeasuring now rather than asking him to press G.")
+        # The remeasurement still has to beat what it replaces: same pose,
+        # so a worse result is pure loss. See `_is_a_downgrade`.
+        self._mapping_to_beat = self.mapping
+        self.mapping = None
+        self._check_confirmed = False
+        self._apply_preset("laser", with_exposure=True)
+        QTimer.singleShot(400, self._calibrate_if_needed)
+        return True
+
     def _publish_verdict(self, res=None, seen=None, errs=None, peaks=None) -> None:
         c = self._collect_selfcheck(res, seen, errs, peaks)
         report = assess(c)
         self._last_report = report
+        if self._remeasure_if_stale(c, report):
+            return
         # The passive screen watch holds the launch to what it looked like when
         # it was last judged usable; a BLOCKED launch has no healthy standard.
         if report.verdict is Verdict.BLOCKED:

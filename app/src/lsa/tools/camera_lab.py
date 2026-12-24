@@ -948,6 +948,8 @@ class CameraLab(QMainWindow):
         # targets. See `_note_aim_residual`. Declared and assigned here
         # rather than reached for with getattr (C8).
         self._lag_samples: list = []
+        self._synthetic_dot_at: float = 0.0
+        self._synthetic_dots_lit: int = 0
         # The screen-draws-a-red-dot self test. See `start_self_test`.
         self._selftest_results: list = []
         self._selftest_seen = None
@@ -10267,6 +10269,34 @@ class CameraLab(QMainWindow):
     # wander 9.8ms.
     LAG_MAGAZINES = 2
 
+    # A FLASHED DOT MUST NOT TEACH THE CLOCK. Added 2026-12-23, after a night
+    # of `POST /dot` testing walked his learned lag 165ms -> 139 -> 166 -> 153
+    # -> 134 while he slept: +107ms, then -53, then -77, each swing tracking a
+    # change in MY AIMING POLICY rather than anything about this machine.
+    #
+    # The learner's own history says why that is fatal rather than untidy.
+    # 2026-11-08: "the learner cannot tell 'aimed low' from 'clock is late'",
+    # written after I asked him to aim at the BACK of a ball and then read the
+    # residual as latency. A scripted dot's aim is not a shooter's aim, and
+    # `pipeline_lag_s` silently changes scoring -- so a harness must not be
+    # able to move it.
+    #
+    # It is a WINDOW and not a latch, so a session that tested at midnight
+    # still learns from his gun at noon. 4s covers the pipeline (about 150ms)
+    # with three orders of margin and costs at most one real shot fired
+    # immediately after a probe.
+    SYNTHETIC_QUIET_S = 4.0
+
+    def note_synthetic_dot(self) -> None:
+        """Record that the app itself just lit a dot on the shooter's screen.
+
+        Called by `introspect.view.flash_dot`. The count is kept so a session
+        can say whether any synthetic light was fired at all, which is the
+        first thing to ask of a surprising aim residual.
+        """
+        self._synthetic_dot_at = time.perf_counter()
+        self._synthetic_dots_lit += 1
+
     def _lag_samples_needed(self) -> int:
         """Qualifying shots before the learned lag moves, never fewer than the
         floor.
@@ -10288,6 +10318,17 @@ class CameraLab(QMainWindow):
         the target, not in pixels typed here.
         """
         if measured is None or near is None:
+            return
+        # See SYNTHETIC_QUIET_S. A shot that a flashed dot could have produced
+        # is not evidence about this machine's timing, because its aim was
+        # chosen by a script.
+        quiet = time.perf_counter() - self._synthetic_dot_at
+        if self._synthetic_dots_lit and quiet < self.SYNTHETIC_QUIET_S:
+            self._say_once(
+                "lag-ignores-synthetic",
+                "  shot timing: ignoring aim residuals around a flashed dot. "
+                "A dot this app lit itself was aimed by a script, and the "
+                "learner cannot tell an aiming choice from a clock error.")
             return
         try:
             along, cross, speed = (float(measured[0]), float(measured[1]),

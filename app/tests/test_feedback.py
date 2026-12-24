@@ -3402,7 +3402,11 @@ def main() -> int:
         lab = _types35.SimpleNamespace(
             _calibrating=False, capture=object(), _selftest_active=False,
             _modetest_active=False, _sens_shots=[], _sens_applied=0,
-            _sens_ignored={"faint": 0, "animating": 0},
+            # DERIVED FROM THE REAL CLASS, not a second copy of its keys. A
+            # stub listing them by hand drifts the moment a refusal reason is
+            # added -- "synthetic" was added 2026-12-24 and this line raised
+            # KeyError inside the code under test.
+            _sens_ignored={k: 0 for k in _CL35._SENS_REFUSAL_TEXT},
             _sens_admitted=0, _sens_by_click=0, _sens_last_by_click=False,
             listener=listener if listener is not None else _listener35(),
             corroborator=ShotCorroborator(),
@@ -3425,6 +3429,15 @@ def main() -> int:
         for n_ in ("LEARN_MIN_SHOTS", "LEARN_BINS", "LEARN_MIN_BINS", "LEARN_MIN_PER_BIN",
                    "SINGLE_FRAME_PEAK", "_SENS_REFUSAL_TEXT", "SENS_CLICK_FORWARD"):
             setattr(lab, n_, getattr(_CL35, n_))
+        # BOUND FROM THE REAL CLASS, not stubbed out. `_sens_refusal` asks
+        # `_synthetic_recent()` since 2026-12-24, and a stub that invents a
+        # stand-in would hide a rename -- which is exactly how `cap.stats`
+        # shipped under seven passing checks. Give it the real predicate and
+        # the real state it reads.
+        lab._synthetic_dot_at = 0.0
+        lab._synthetic_dots_lit = 0
+        lab.SYNTHETIC_QUIET_S = _CL35.SYNTHETIC_QUIET_S
+        lab._synthetic_recent = _types35.MethodType(_CL35._synthetic_recent, lab)
         lab._sens_ignored_note = _types35.MethodType(_CL35._sens_ignored_note, lab)
         lab._sens_refusal = _types35.MethodType(_CL35._sens_refusal, lab)
         lab.learn = _types35.MethodType(_CL35._learn_sensitivity, lab)
@@ -4963,6 +4976,9 @@ def main() -> int:
         _lag_samples_needed = _CL48._lag_samples_needed
         _note_aim_residual = _CL48._note_aim_residual
         note_synthetic_dot = _CL48.note_synthetic_dot
+        # THE REAL PREDICATE, bound from the real class. Every learner asks it
+        # now, so a stub standing in for it would be testing the stub.
+        _synthetic_recent = _CL48._synthetic_recent
 
         def __init__(self):
             self._lag_samples = []
@@ -5049,6 +5065,30 @@ def main() -> int:
           "reachable from the only route that lights a dot",
           "note_synthetic_dot()" in _src48,
           "flash_dot does not notify the lab")
+
+    # EVERY LEARNER THAT KEEPS STATE FROM SHOTS MUST ASK THE SAME PREDICATE.
+    # The first version of this guard covered the pipeline-lag learner alone.
+    # A cloud review, 2026-12-24, found that `_sens_refusal` and
+    # `_update_play_area` gate on `_selftest_active`/`_modetest_active`, which
+    # `flash_dot` does not set -- so a flashed dot walked into both. Measured
+    # that night: the sensitivity map did not actually move (4 regions, 57/82,
+    # identical before and after) and the play-area learner is switched off,
+    # so nothing was damaged. The gap was real all the same, and fixing the
+    # lag learner alone is E1: the rule applied in one place and not its
+    # siblings.
+    for _name48, _fn48 in (("the pipeline-lag learner",
+                            _CL48._note_aim_residual),
+                           ("the sensitivity learner", _CL48._sens_refusal),
+                           ("the play-area learner", _CL48._update_play_area)):
+        check(f"{_name48} asks _synthetic_recent(), so a dot the app lit "
+              f"itself cannot teach it",
+              "_synthetic_recent()" in _insp48.getsource(_fn48),
+              f"{_fn48.__name__} does not consult the predicate")
+
+    check("there is ONE predicate rather than a copy of the arithmetic in each "
+          "learner",
+          _insp48.getsource(_CL48).count("_synthetic_dot_at") <= 3,
+          "the window arithmetic is spelled out in more than one place")
 
     print("\n49. the contradicting-evidence reader runs against the REAL Stats")
     # FOUND BY A CLOUD REVIEW, 2026-12-24, one day after it shipped.

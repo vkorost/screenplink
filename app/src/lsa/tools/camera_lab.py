@@ -897,7 +897,8 @@ class CameraLab(QMainWindow):
         self._sens_applied = 0         # shot count at the last fit; 0 = never
         # Detections the learner refused to learn from, by reason. Declared
         # here and read directly (RULES C8). See `_sens_refusal`.
-        self._sens_ignored: dict[str, int] = {"faint": 0, "animating": 0}
+        self._sens_ignored: dict[str, int] = {"faint": 0, "animating": 0,
+                                              "synthetic": 0}
         # Faint detections ADMITTED because a trigger click was heard just
         # before them (never reset, like the counters above), and how many of
         # the samples now in `_sens_shots` are such (reset with that list).
@@ -4383,6 +4384,11 @@ class CameraLab(QMainWindow):
             # NOT cleared when the map is applied -- the map is fitted from
             # it. This one must be, because the border compares peaks
             # against a bar and the map changes what a peak is.
+            # The app's own dot is not evidence about where HIS shots land.
+            # Inert today (`playarea.BORDER_ENABLED = False`) and guarded
+            # anyway, because the switch is one edit from being on again.
+            if self._synthetic_recent():
+                return
             self._area_shots.append((float(shot.x), float(shot.y),
                                      float(shot.peak)))
         on_screen = []
@@ -4415,13 +4421,18 @@ class CameraLab(QMainWindow):
                  "something that is not a laser",
         "animating": "content was MOVING on the screen when the shot was "
                      "fired, and a moving figure's edges are not a laser",
+        "synthetic": "the app lit this dot itself (POST /dot), and the "
+                     "screen's own dot reads flat across the panel while the "
+                     "laser falls off, so a map fitted to it would stop "
+                     "recovering the weak side",
     }
 
     def _sens_ignored_note(self) -> str:
         ig = self._sens_ignored
         return (f"ignored so far: {ig['faint']} below peak "
                 f"{self.SINGLE_FRAME_PEAK}, {ig['animating']} while the "
-                f"screen was animating; {self._sens_admitted} faint admitted "
+                f"screen was animating, {ig['synthetic']} lit by the app "
+                f"itself; {self._sens_admitted} faint admitted "
                 f"on the microphone's word")
 
     # How far AFTER a detection's first frame a click may arrive and still
@@ -4499,6 +4510,13 @@ class CameraLab(QMainWindow):
         those, by design, and the learner's log line names the mode.
         """
         self._sens_last_by_click = False
+        # THE SCREEN'S OWN DOT IS NOT HIS LASER, and this learner's docstring
+        # already says why: the emitted dot reads flat across the panel while
+        # the laser falls off, so a map fitted to it stops recovering the weak
+        # side. `_selftest_active` covered the launch self test; `flash_dot`
+        # sets nothing, so `POST /dot` walked straight in.
+        if self._synthetic_recent():
+            return "synthetic"
         host = self.layers.get("modes")
         mode = host.mode if host is not None else None
         moving = mode is not None and mode.moving_at(shot.first_timestamp)
@@ -10307,6 +10325,24 @@ class CameraLab(QMainWindow):
     # immediately after a probe.
     SYNTHETIC_QUIET_S = 4.0
 
+    def _synthetic_recent(self) -> bool:
+        """True while a dot THIS APP LIT could still be in flight.
+
+        ONE PREDICATE FOR EVERY LEARNER THAT KEEPS STATE FROM SHOTS. The
+        2026-12-23 guard covered the pipeline-lag learner and nothing else, and
+        a cloud review pointed out on 2026-12-24 that `_sens_refusal` and
+        `_update_play_area` gate on `_selftest_active` / `_modetest_active`,
+        neither of which `flash_dot` sets. Measured on the night it was found:
+        the sensitivity map did NOT move (4 regions, 57/82, identical before
+        and after ~500 flashed dots) and the play-area learner is switched off
+        (`playarea.BORDER_ENABLED = False`), so nothing was damaged -- but the
+        samples WERE admitted, and a longer run would have crossed the re-fit
+        threshold. A guard applied in one place and not its siblings is E1.
+        """
+        return bool(self._synthetic_dots_lit) and (
+            time.perf_counter() - self._synthetic_dot_at
+            < self.SYNTHETIC_QUIET_S)
+
     def note_synthetic_dot(self) -> None:
         """Record that the app itself just lit a dot on the shooter's screen.
 
@@ -10342,8 +10378,7 @@ class CameraLab(QMainWindow):
         # See SYNTHETIC_QUIET_S. A shot that a flashed dot could have produced
         # is not evidence about this machine's timing, because its aim was
         # chosen by a script.
-        quiet = time.perf_counter() - self._synthetic_dot_at
-        if self._synthetic_dots_lit and quiet < self.SYNTHETIC_QUIET_S:
+        if self._synthetic_recent():
             self._say_once(
                 "lag-ignores-synthetic",
                 "  shot timing: ignoring aim residuals around a flashed dot. "

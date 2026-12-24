@@ -4634,16 +4634,16 @@ def main() -> int:
     from lsa.tools.camera_lab import CameraLab as _Lab46
     import time as _t46
 
-    check(_wd46.BAD_LATCH >= 2,
-          "the watchdog asks for more than one bad reading before anything is "
-          "acted on", f"BAD_LATCH = {_wd46.BAD_LATCH}")
+    check("the watchdog asks for more than one bad reading before anything is "
+          "acted on",
+          _wd46.BAD_LATCH >= 2, f"BAD_LATCH = {_wd46.BAD_LATCH}")
 
     # HIS TWO ACTUAL READINGS, against the real judge.
-    check(_wd46.judge(11.0, 58.0).kind == "bad"
+    check("his 11 and 21 really were under the bar, and his 99 was not -- the "
+          "bars are not what was wrong",
+          _wd46.judge(11.0, 58.0).kind == "bad"
           and _wd46.judge(21.0, 58.0).kind == "bad"
           and _wd46.judge(99.0, 58.0).kind == "healthy",
-          "his 11 and 21 really were under the bar, and his 99 was not -- the "
-          "bars are not what was wrong",
           "the defect was acting on one of them, not reading them")
 
     # THE GATE ITSELF. Driven with a stub: a first bad reading must say
@@ -4656,39 +4656,53 @@ def main() -> int:
             self.dropped = 0
 
     class _Cap46:
+        # `_stats`, matching CaptureThread. This stub said `stats` for a day
+        # and that is the whole reason section 46 passed while the code it
+        # tested raised AttributeError on every bad probe. See section 49.
         def __init__(self, shooting):
-            self.stats = _Stats46(shooting)
+            self._stats = _Stats46(shooting)
 
     class _Lab46Stub:
         def __init__(self, shooting=True):
             self.capture = _Cap46(shooting)
 
-    live46 = _Lab46._camera_is_demonstrably_working(_Lab46Stub(shooting=True))
-    check("detected a shot" in live46,
-          "a camera that is finding his laser says so, as evidence against "
-          "'the camera has failed'", repr(live46))
-    check("frames a second" in live46,
-          "...and names the frame rate it is actually delivering", repr(live46))
-    idle46 = _Lab46._camera_is_demonstrably_working(_Lab46Stub(shooting=False))
-    check("detected a shot" not in idle46,
-          "with nothing detected recently it does NOT claim a shot was seen; "
+    # REPORTED, NOT RAISED. With the stub finally shaped like the real
+    # CaptureThread (`_stats`), a wrong attribute name in the code under test
+    # throws from here and stops the suite before section 49's net can speak.
+    # A crash is not a catch: this project's own mutation runners fail a fault
+    # that comes back BROKEN for exactly that reason.
+    def _ev46(shooting):
+        try:
+            return _Lab46._camera_is_demonstrably_working(
+                _Lab46Stub(shooting=shooting))
+        except Exception as exc:                             # noqa: BLE001
+            return f"<<RAISED {type(exc).__name__}: {exc}>>"
+
+    live46 = _ev46(True)
+    check("a camera that is finding his laser says so, as evidence against "
+          "'the camera has failed'",
+          "detected a shot" in live46, repr(live46))
+    check("...and names the frame rate it is actually delivering",
+          "frames a second" in live46, repr(live46))
+    idle46 = _ev46(False)
+    check("with nothing detected recently it does NOT claim a shot was seen; "
           "0.0 is the never-happened value and must not read as 'just now'",
-          repr(idle46))
+          "detected a shot" not in idle46, repr(idle46))
 
     # AND THE FIELD NAMES ARE REAL. `dropped_reads` was written here first and
     # the Stats field is `dropped`; a getattr default would have reported "no
     # dropped reads" whatever the truth was.
     from lsa.camera.capture import Stats as _St46
     for _f46 in ("last_shot_at", "last_detection_at", "fps", "dropped"):
-        check(hasattr(_St46(), _f46),
-              f"Stats really has `{_f46}`, so the contradiction is read from "
-              f"the camera and not from a default", _f46)
+        check(f"Stats really has `{_f46}`, so the contradiction is read from "
+              f"the camera and not from a default",
+              hasattr(_St46(), _f46), _f46)
 
     import inspect as _in46
     _src46 = _in46.getsource(_Lab46._camera_is_demonstrably_working)
-    check("getattr(" not in _src46,
-          "the contradiction reads every field by name, with no defaults to "
-          "hide a rename behind")
+    check("the contradiction reads every field by name, with no defaults to "
+          "hide a rename behind",
+          "getattr(" not in _src46)
     # THE GATE, DRIVEN. A source check would only prove the words are there.
     # `_on_watch_done` is run against a real `MarkWatchdog` and a stub that
     # records whether it would have alarmed, with HIS OWN READINGS.
@@ -5035,6 +5049,89 @@ def main() -> int:
           "reachable from the only route that lights a dot",
           "note_synthetic_dot()" in _src48,
           "flash_dot does not notify the lab")
+
+    print("\n49. the contradicting-evidence reader runs against the REAL Stats")
+    # FOUND BY A CLOUD REVIEW, 2026-12-24, one day after it shipped.
+    # `_camera_is_demonstrably_working` read `cap.stats`. There is no public
+    # `stats` on CaptureThread -- it is `_stats` -- so the call raised
+    # AttributeError inside a Qt slot and took the whole bad-probe branch with
+    # it: no "reading 1 of 2" line, and NO ALERT on the second bad reading.
+    # The fix for crying wolf had silenced the alarm.
+    #
+    # SECTION 46 PASSED THROUGHOUT, because its stub defined `.stats`. A stub
+    # that invents the attribute under test is testing the stub. These checks
+    # use the REAL `Stats` dataclass, so a wrong field name cannot hide.
+    #
+    # The scar was already in the same file: `_rejected_runs` says
+    # "`capture.stats` does NOT exist -- it is `_stats` -- and reading the
+    # plausible name raised inside a Qt slot" (RULES C8). 7,800 lines away.
+    def _section49():
+        import time as _t49
+        import inspect as _i49
+        import re as _re49
+        from lsa.camera.capture import Stats as _Stats49
+        from lsa.tools.camera_lab import CameraLab as _CL49
+
+        class _Cap49:
+            """Shaped like CaptureThread in the ONE way that matters."""
+            def __init__(self, st): self._stats = st
+
+        class _Lab49:
+            _camera_is_demonstrably_working = _CL49._camera_is_demonstrably_working
+            def __init__(self, cap): self.capture = cap
+
+        st = _Stats49()
+        now = _t49.perf_counter()
+        st.last_shot_at = now - 3.0
+        st.fps = 47.0
+        st.dropped = 0
+        got = _Lab49(_Cap49(st))._camera_is_demonstrably_working()
+        check("it reads a real Stats object without raising, and names the "
+              "evidence",
+              "shot" in got and "47" in got,
+              "returned %r" % (got,))
+
+        # a camera with nothing to show for itself says nothing
+        quiet = _Lab49(_Cap49(_Stats49()))._camera_is_demonstrably_working()
+        check("a camera with no evidence returns an empty string, not a claim",
+              quiet == "", "returned %r" % (quiet,))
+
+        check("no capture at all is handled",
+              _Lab49(None)._camera_is_demonstrably_working() == "")
+
+        # THE GENERALISING CHECK: every field the function names must be a
+        # field the real dataclass has. This is what catches the NEXT wrong
+        # name, which is the point -- fixing the instance is not the fix.
+        import dataclasses as _dc49
+        real = {f.name for f in _dc49.fields(_Stats49)}
+        real |= {n for n in dir(_Stats49) if not n.startswith("_")}
+        src = _i49.getsource(_CL49._camera_is_demonstrably_working)
+        named = set(_re49.findall(r"\bs\.([a-z_][a-z0-9_]*)", src))
+        unknown = sorted(named - real)
+        check("every Stats field it names exists on the real dataclass",
+              not unknown,
+              "not on Stats: " + ", ".join(unknown))
+
+        # AND THE TEXT NET over the whole module, because the public name is
+        # the plausible one and this file has now been bitten by it twice.
+        whole = _i49.getsource(_i49.getmodule(_CL49))
+        # Skip comments: the warnings ABOUT this name are written in several
+        # places in that file and must not trip the net that enforces it.
+        bad = [ln for n, ln in enumerate(whole.splitlines(), 1)
+               if _re49.search(r"(?<!\x60)\b(cap|capture|self\.capture)"
+                               r"\.stats\b", ln)
+               and not ln.strip().startswith("#")]
+        check("nothing in camera_lab.py reads the public `.stats` that does "
+              "not exist",
+              not bad, "; ".join(x.strip() for x in bad[:2]))
+
+    try:
+        _section49()
+    except Exception as exc_49:                                     # noqa: BLE001
+        import traceback as _tb49
+        check("section 49 ran to its end without raising", False,
+              f"{type(exc_49).__name__}: {exc_49}")
+        print("".join(_tb49.format_exc().splitlines(True)[-6:]))
 
     print()
     if all(checks):

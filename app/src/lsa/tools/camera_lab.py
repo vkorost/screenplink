@@ -2797,7 +2797,20 @@ class CameraLab(QMainWindow):
             # 2026-11-08, when a probe dot of 10 told him to unplug a healthy
             # camera and the identical exposure read 111 four minutes later.
             # Having the rule in one place and not the other is E1.
-            contradiction = self._camera_is_demonstrably_working()
+            # A DECORATION MUST NEVER BE ABLE TO SWALLOW THE ALARM. This call
+            # raised AttributeError for one day and took the whole branch with
+            # it: no "reading 1 of 2" line on the first bad probe and NO ALERT
+            # AT ALL on the second, so the fix for crying wolf silenced the
+            # alarm instead. Reported, never silent (RULES C1/C3).
+            try:
+                contradiction = self._camera_is_demonstrably_working()
+            except Exception as exc:                         # noqa: BLE001
+                contradiction = ""
+                self._say_once(
+                    "contradiction-failed",
+                    f"  mark watchdog: could not read the contradicting "
+                    f"evidence: {exc!r}. The verdict below stands on the probe "
+                    f"alone.")
             if wd.bad_streak < watch.BAD_LATCH:
                 self._log(
                     f"  mark watchdog: the test dot read {result['peak']:.0f}, "
@@ -2833,10 +2846,17 @@ class CameraLab(QMainWindow):
         # would have reported "no dropped reads" whatever the truth was. That
         # is the fault `test_rules` holds at a budget of zero for this file,
         # and it had already caught me twice today.
+        # `_stats`, NOT `stats`. There is no public `stats` on CaptureThread,
+        # and `_rejected_runs` in this same file already carries the scar:
+        # "reading the plausible name raised inside a Qt slot, stopping a self
+        # test mid-run with nothing said at all (RULES C8)". I wrote the
+        # plausible name anyway, 7,800 lines from that warning, and a cloud
+        # review found it on 2026-12-24. The unit test could not: its stub
+        # supplied `.stats`, so the stub was testing the stub.
         cap = self.capture
-        if cap is None or cap.stats is None:
+        if cap is None or cap._stats is None:
             return ""
-        s = cap.stats
+        s = cap._stats
         now = time.perf_counter()
         bits = []
         # 0.0 is the never-happened value for both, so the window excludes it.

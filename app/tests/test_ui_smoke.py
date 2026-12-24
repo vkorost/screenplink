@@ -2856,7 +2856,7 @@ def main() -> int:
         for f in assess(sc).findings:
             if f.action and len(f.action) > len(longest):
                 longest = f.action
-    check(bool(longest), "there is an action string to measure")
+    check("there is an action string to measure", bool(longest))
 
     class _Ctx:
         now = 1000.0

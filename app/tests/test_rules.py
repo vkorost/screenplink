@@ -2888,6 +2888,79 @@ if _pl_path.exists():
           "W17. it states that it measures the CPU compose and NOT the GPU "
           "present, so the number is not over-read (C6)")
 
+# --- X. A CHECK WITH ITS ARGUMENTS REVERSED CAN NEVER FAIL -----------------
+#
+# FOUND 2026-12-24, after a cloud review turned up an AttributeError that had
+# shipped under SEVEN PASS LINES. `test_feedback.check` is `(label, cond,
+# detail)`; section 46 called it as `(cond, label, detail)`. A non-empty label
+# string lands in `cond`, a non-empty string is truthy, and so every one of
+# those seven checks reported PASS whatever the code did. The whole section
+# written to verify the camera-verdict confirmation was inert, which is why a
+# function that raised on every call shipped looking tested.
+#
+# This is the `or True` failure with better manners, and the suites cannot
+# police it themselves: each one declares its own argument order and nothing
+# compared a call against its file's own declaration.
+print("\nX. NO SUITE CALLS ITS OWN check() WITH THE ARGUMENTS REVERSED")
+_X_PREDICATES = {"hasattr", "isinstance", "callable", "bool", "any", "all",
+                 "issubclass"}
+
+def _x_is_a_condition(node) -> bool:
+    """Clearly a truth test rather than a label. Deliberately NARROW: a bare
+    name is not flagged, because the adapter lambdas in test_artwork,
+    test_splash and test_ui_smoke legitimately forward `check(label, cond)`
+    with both as names."""
+    if isinstance(node, (_ast_x.Compare, _ast_x.BoolOp)):
+        return True
+    if isinstance(node, _ast_x.UnaryOp) and isinstance(node.op, _ast_x.Not):
+        return True
+    if isinstance(node, _ast_x.Call):
+        return getattr(node.func, "id", None) in _X_PREDICATES
+    return False
+
+import ast as _ast_x
+_x_offenders = []
+_x_scanned = 0
+for _xp in sorted((ROOT / "tests").glob("test_*.py")):
+    try:
+        _xsrc = _xp.read_text(encoding="utf-8", errors="replace")
+        _xtree = _ast_x.parse(_xsrc)
+    except (OSError, SyntaxError):
+        continue
+    _xsig = None
+    for _xn in _ast_x.walk(_xtree):
+        if isinstance(_xn, _ast_x.FunctionDef) and _xn.name == "check":
+            _xsig = [a.arg for a in _xn.args.args]
+            break
+    if not _xsig:
+        continue
+    _x_scanned += 1
+    _label_first = _xsig[0] in ("label", "name", "what", "msg", "text", "title")
+    for _xn in _ast_x.walk(_xtree):
+        if not isinstance(_xn, _ast_x.Call):
+            continue
+        if not isinstance(_xn.func, _ast_x.Name) or _xn.func.id != "check":
+            continue
+        if len(_xn.args) < 2:
+            continue
+        _first = _xn.args[0]
+        if _label_first and _x_is_a_condition(_first):
+            _x_offenders.append(f"{_xp.name}:{_xn.lineno}")
+        elif not _label_first:
+            _isstr = (isinstance(_first, _ast_x.JoinedStr)
+                      or (isinstance(_first, _ast_x.Constant)
+                          and isinstance(_first.value, str)))
+            if _isstr:
+                _x_offenders.append(f"{_xp.name}:{_xn.lineno}")
+
+check(_x_scanned >= 30,
+      "X1. the reversed-argument scan actually read the suites",
+      f"only {_x_scanned} suites declared a check() of their own")
+check(not _x_offenders,
+      "X2. no suite passes a condition where its own check() wants the label "
+      "(such a check can never fail; see the comment above)",
+      "; ".join(_x_offenders[:6]))
+
 print(f"\n{'=' * 64}")
 if FAILED:
     print(f"FAILED {len(FAILED)} of {CHECKS} rule checks:")

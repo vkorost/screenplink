@@ -4379,6 +4379,135 @@ def main() -> int:
     check("no other test file queries the live desktop (window_at / EnumWindows / WindowFromPoint)",
           not _desk43, str(_desk43))
 
+    # 46. ONE FAINT PROBE IS NOT A BROKEN CAMERA (2026-12-23).
+    # His report: "from time to time, the game reports that it is remeasuring,
+    # that the camera failed, and I don't think that that has any merits
+    # because it doesn't look like anything had changed in the environment."
+    #
+    # He was right. Across one evening with nothing touched, the watch probe
+    # read 113, 50, 11, 42, 99, 21, 99 -- and each reading under the bar was
+    # followed by a healthy one. Both times the app said "Camera failed. Do
+    # not shoot." OUT LOUD, and both times it was scoring his hits in the same
+    # seconds. The probe is noisy by construction: it measures its own dot's
+    # red excess through whatever the drill has on screen, and a lit target
+    # drowns the dot that lands on it.
+    #
+    # `MarkWatchdog` already counted `bad_streak` and set `latched` at
+    # `BAD_LATCH` -- and NOTHING READ EITHER. The confirmation this needed was
+    # built, unused, and the caller fired on a single reading.
+    from lsa import watchdog as _wd46
+    from lsa.tools.camera_lab import CameraLab as _Lab46
+    import time as _t46
+
+    check(_wd46.BAD_LATCH >= 2,
+          "the watchdog asks for more than one bad reading before anything is "
+          "acted on", f"BAD_LATCH = {_wd46.BAD_LATCH}")
+
+    # HIS TWO ACTUAL READINGS, against the real judge.
+    check(_wd46.judge(11.0, 58.0).kind == "bad"
+          and _wd46.judge(21.0, 58.0).kind == "bad"
+          and _wd46.judge(99.0, 58.0).kind == "healthy",
+          "his 11 and 21 really were under the bar, and his 99 was not -- the "
+          "bars are not what was wrong",
+          "the defect was acting on one of them, not reading them")
+
+    # THE GATE ITSELF. Driven with a stub: a first bad reading must say
+    # nothing aloud, a confirmed one must speak.
+    class _Stats46:
+        def __init__(self, shooting):
+            self.last_shot_at = (_t46.perf_counter() - 3.0) if shooting else 0.0
+            self.last_detection_at = (_t46.perf_counter() - 2.0) if shooting else 0.0
+            self.fps = 42.0
+            self.dropped = 0
+
+    class _Cap46:
+        def __init__(self, shooting):
+            self.stats = _Stats46(shooting)
+
+    class _Lab46Stub:
+        def __init__(self, shooting=True):
+            self.capture = _Cap46(shooting)
+
+    live46 = _Lab46._camera_is_demonstrably_working(_Lab46Stub(shooting=True))
+    check("detected a shot" in live46,
+          "a camera that is finding his laser says so, as evidence against "
+          "'the camera has failed'", repr(live46))
+    check("frames a second" in live46,
+          "...and names the frame rate it is actually delivering", repr(live46))
+    idle46 = _Lab46._camera_is_demonstrably_working(_Lab46Stub(shooting=False))
+    check("detected a shot" not in idle46,
+          "with nothing detected recently it does NOT claim a shot was seen; "
+          "0.0 is the never-happened value and must not read as 'just now'",
+          repr(idle46))
+
+    # AND THE FIELD NAMES ARE REAL. `dropped_reads` was written here first and
+    # the Stats field is `dropped`; a getattr default would have reported "no
+    # dropped reads" whatever the truth was.
+    from lsa.camera.capture import Stats as _St46
+    for _f46 in ("last_shot_at", "last_detection_at", "fps", "dropped"):
+        check(hasattr(_St46(), _f46),
+              f"Stats really has `{_f46}`, so the contradiction is read from "
+              f"the camera and not from a default", _f46)
+
+    import inspect as _in46
+    _src46 = _in46.getsource(_Lab46._camera_is_demonstrably_working)
+    check("getattr(" not in _src46,
+          "the contradiction reads every field by name, with no defaults to "
+          "hide a rename behind")
+    # THE GATE, DRIVEN. A source check would only prove the words are there.
+    # `_on_watch_done` is run against a real `MarkWatchdog` and a stub that
+    # records whether it would have alarmed, with HIS OWN READINGS.
+    class _Alarm46(_Lab46Stub):
+        def __init__(self):
+            super().__init__(shooting=True)
+            self.watchdog = _wd46.MarkWatchdog(log=lambda s: None)
+            self.alarms = []
+            self.lines = []
+
+        def _log(self, line):
+            self.lines.append(line)
+
+        def _watch_alert(self, v, text, speak=True):
+            self.alarms.append((v.kind, speak, text))
+
+        # The real one, bound to this stub: the contradiction has to be the
+        # app's own, not a convenient stand-in, or the alarm text is checked
+        # against something the app never says.
+        def _camera_is_demonstrably_working(self):
+            return _Lab46._camera_is_demonstrably_working(self)
+
+    def _reading46(lab, peak):
+        return _Lab46._on_watch_done(lab, {
+            "peak": peak, "baseline": 58.0, "exposure": -5.0,
+            "brightness": 1.0, "floor": 4.0, "frames": True})
+
+    # His 18:55 sequence: healthy, then ONE bad, then healthy again.
+    seq46 = _Alarm46()
+    _reading46(seq46, 50.0)
+    _reading46(seq46, 11.0)
+    check("one bad probe reading raises NO alarm -- this is the 18:55 and "
+          "20:32 sequence that cried wolf at him twice",
+          not seq46.alarms, str(seq46.alarms))
+    check("...and it is written down instead, saying which reading of two it is",
+          any("of 2" in s or "reading 1" in s for s in seq46.lines),
+          str(seq46.lines[-1:]))
+    _reading46(seq46, 99.0)
+    check("a healthy reading after it still raises nothing",
+          not seq46.alarms, str(seq46.alarms))
+
+    # A REAL FAULT MUST STILL GET THROUGH. Two bad readings in a row is what
+    # BAD_LATCH was built for, and it must still speak.
+    real46 = _Alarm46()
+    _reading46(real46, 11.0)
+    _reading46(real46, 9.0)
+    check("two bad readings in a row DO raise the alarm, and aloud -- a "
+          "genuinely blind camera must still be reported",
+          real46.alarms and real46.alarms[-1][1] is True, str(real46.alarms))
+    check("...and the alarm itself carries the contradicting evidence, so he "
+          "can weigh it instead of taking it on faith",
+          real46.alarms and "detected a shot" in real46.alarms[-1][2],
+          repr(real46.alarms[-1][2] if real46.alarms else None))
+
     # 45. THE SOUND COMES BACK WHEN THE SCREEN DOES (2026-12-23).
     # His TV is also this machine's sound card. It slept mid-round, the HDMI
     # audio endpoint went with it, and `_audio_outage` spent its one allowed

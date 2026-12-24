@@ -2757,13 +2757,86 @@ class CameraLab(QMainWindow):
                   f"frames={'yes' if result['frames'] else 'NO'} "
                   f"verdict={v.kind}")
         if v.kind == "bad":
+            # ONE READING IS NOT A CONDEMNATION, and the machinery to say so
+            # was already here and unread. `MarkWatchdog` counts `bad_streak`
+            # and sets `latched` at `BAD_LATCH` (two in a row) -- and nothing
+            # consulted either, so a single faint probe announced "Camera
+            # failed. Do not shoot." out loud.
+            #
+            # HIS REPORT, 2026-12-23: "from time to time, the game reports
+            # that it is remeasuring, that the camera failed, and I don't
+            # think that that has any merits because it doesn't look like
+            # anything had changed in the environment." He is right, and the
+            # log agrees: the probe read 113, 50, 11, 42, 99, 21, 99 across
+            # one evening with nothing touched, and each reading under the
+            # bar was followed by a healthy one. Neither alarm would have
+            # survived a second look.
+            #
+            # The probe is noisy BY CONSTRUCTION during a drill: it measures
+            # its own dot's red excess through whatever the drill has on
+            # screen, and this app's own physics says a lit target drowns the
+            # dot that lands on it (everything drawn is capped at the darkest
+            # figure's brightness for exactly that reason).
+            #
+            # This is the November 2026 ruling applied where it was missing:
+            # once is reported and NAMES THE CONTRADICTING EVIDENCE, twice is
+            # acted on. The launch verdict has worked that way since
+            # 2026-11-08, when a probe dot of 10 told him to unplug a healthy
+            # camera and the identical exposure read 111 four minutes later.
+            # Having the rule in one place and not the other is E1.
+            contradiction = self._camera_is_demonstrably_working()
+            if wd.bad_streak < watch.BAD_LATCH:
+                self._log(
+                    f"  mark watchdog: the test dot read {result['peak']:.0f}, "
+                    f"under the bar, but this is reading {wd.bad_streak} of "
+                    f"{watch.BAD_LATCH} and NOTHING IS SAID TO HIM YET. A "
+                    f"single faint probe is not a broken camera: it is also "
+                    f"what a dot drawn over a lit target reads."
+                    + (f" Contradicting evidence right now: {contradiction}."
+                       if contradiction else
+                       " No contradicting evidence either way just now."))
+                return
             self._watch_alert(
                 v, "The camera is not seeing the app's own test dot (it reads "
                    f"{result['peak']:.0f}; "
                    + ("a healthy camera reads far more). " if base is None else
                       f"it read {base:.0f} earlier this session). ")
                    + "Stop firing, check it has not moved or lost its cable, "
-                     "and restart the app by closing its window.")
+                     "and restart the app by closing its window."
+                   + (f" NOTE, and weigh it: {contradiction}."
+                      if contradiction else ""))
+
+    def _camera_is_demonstrably_working(self) -> str:
+        """Evidence that contradicts 'the camera has failed', or "".
+
+        A camera that is delivering frames and finding this man's laser is
+        not a broken camera, whatever a single probe dot reads. The app had
+        this evidence in the same seconds it announced the failure on
+        2026-12-23 -- it was scoring his hits throughout -- and never looked
+        at it. C10: what one reading entitles the app to conclude.
+        """
+        # EVERY FIELD NAMED, none read with a default. `dropped_reads` was
+        # written here first -- the Stats field is `dropped`, and the default
+        # would have reported "no dropped reads" whatever the truth was. That
+        # is the fault `test_rules` holds at a budget of zero for this file,
+        # and it had already caught me twice today.
+        cap = self.capture
+        if cap is None or cap.stats is None:
+            return ""
+        s = cap.stats
+        now = time.perf_counter()
+        bits = []
+        # 0.0 is the never-happened value for both, so the window excludes it.
+        if 0.0 < s.last_shot_at and now - s.last_shot_at <= 30.0:
+            bits.append(f"it detected a shot {now - s.last_shot_at:.0f}s ago")
+        if 0.0 < s.last_detection_at and now - s.last_detection_at <= 30.0:
+            bits.append(f"it saw the laser {now - s.last_detection_at:.0f}s ago")
+        if s.fps > 20.0:
+            bits.append(f"it is delivering {s.fps:.0f} frames a second")
+        if s.dropped == 0 and bits:
+            bits.append("with no dropped reads")
+        return ", and ".join(bits[:2]) + (
+            " (" + "; ".join(bits[2:]) + ")" if len(bits) > 2 else "")
 
     def _watch_alert(self, v, text: str, speak: bool = True) -> None:
         """Bang heard, nothing drawn, and the self-check says the camera is bad.

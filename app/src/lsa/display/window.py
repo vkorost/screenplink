@@ -79,6 +79,7 @@ class TargetWindow(QWidget):
         # (RULES C8). It was first assigned in `show_on`, so it did not
         # exist until the window was displayed -- caught by the check in
         # test_feedback section 31 rather than by me.
+        self.projector_mode = False
         self.cover_reason = ""
         self.cover_by = ""        # WHO is in front, when Windows could say (see `winowner`)
 
@@ -139,6 +140,13 @@ class TargetWindow(QWidget):
     CURSOR_HIDE_S = 1.0
 
     # -- the pointer ----------------------------------------------------------
+
+    def set_projector_mode(self, on: bool) -> None:
+        """Paint the scene colour-inverted for a projector, and repaint."""
+        on = bool(on)
+        if on != self.projector_mode:
+            self.projector_mode = on
+            self.update()
 
     def cursor_hidden(self) -> bool:
         """True while this window's cursor is the blank one."""
@@ -278,6 +286,11 @@ class TargetWindow(QWidget):
         p.setRenderHint(QPainter.Antialiasing, True)
         p.setRenderHint(QPainter.TextAntialiasing, True)
         self.scene.paint(p, self.rect())
+        if self.projector_mode:
+            # Difference against white is a per-pixel invert: the dark scheme
+            # becomes dark-on-light, which a projector can actually show.
+            p.setCompositionMode(QPainter.CompositionMode_Difference)
+            p.fillRect(self.rect(), Qt.white)
         p.end()
         done = time.perf_counter()
         self._pace_durations.append(done - began)

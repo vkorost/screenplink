@@ -1871,8 +1871,15 @@ class CameraLab(QMainWindow):
         self.chk_sound = QCheckBox("Sound on hit")
         self.chk_sound.setChecked(True)
         self.chk_sound.stateChanged.connect(self._schedule_save)
+        self.chk_projector = QCheckBox("Projector mode (invert target colours)")
+        self.chk_projector.setToolTip(
+            "Paints the target screen light-on-dark inverted: dark targets on a lit\n"
+            "field, for a projector, which cannot show black. Keep the camera\n"
+            "underexposed so the laser dot still stands out.")
+        self.chk_projector.stateChanged.connect(self._on_projector_toggled)
         row.addWidget(b)
         row.addWidget(self.chk_sound)
+        row.addWidget(self.chk_projector)
         v.addLayout(row)
 
         srow = QHBoxLayout()
@@ -1995,6 +2002,7 @@ class CameraLab(QMainWindow):
         self.spin_fps.setValue(int(st.fps))
         self.chk_safe_preview.setChecked(st.safe_preview)
         self.chk_sound.setChecked(st.sound)
+        self.chk_projector.setChecked(st.projector_mode)
         self.sld_volume.setValue(int(round(st.volume * 100)))
         self._shot_sound_unmatched = ""
         if st.shot_sound:
@@ -2118,6 +2126,7 @@ class CameraLab(QMainWindow):
         st.fps = self.spin_fps.value()
         st.safe_preview = self.chk_safe_preview.isChecked()
         st.sound = self.chk_sound.isChecked()
+        st.projector_mode = self.chk_projector.isChecked()
         st.volume = self.sld_volume.value() / 100.0
         # Keep a saved name the list did not contain, rather than replacing
         # it with the fallback that was shown instead. A missing sound file
@@ -9834,11 +9843,17 @@ class CameraLab(QMainWindow):
             layer.visible = on
             self.scene.mark_dirty()
 
+    def _on_projector_toggled(self) -> None:
+        self._schedule_save()
+        if self.target_window is not None:
+            self.target_window.set_projector_mode(self.chk_projector.isChecked())
+
     def _toggle_target_mode(self) -> None:
         if self.target_window is not None:
             self.target_window.close()
             return
         w = TargetWindow(self.scene, target_fps=60)
+        w.set_projector_mode(self.chk_projector.isChecked())
         self._target_ever_opened = True
         w.closed.connect(self._on_target_closed)
         # Without this the target screen's keys went nowhere: G, SPACE and

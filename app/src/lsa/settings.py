@@ -293,6 +293,9 @@ class AppSettings:
     settle_seconds: float = 1.5    # let exposure settle before measuring
     safe_preview: bool = True      # blue-multiply the preview; see CLAUDE.md
     sound: bool = True
+    # Projector mode: the target screen is painted colour-inverted (light
+    # field, dark targets), because a projector cannot show black.
+    projector_mode: bool = False
     # Audible on a first launch (his decision, 2026-10-20). It was 0.05 --
     # deliberately quiet, raised with `+` -- which is right for a bench where
     # someone already knows the app works, and wrong for the first thirty

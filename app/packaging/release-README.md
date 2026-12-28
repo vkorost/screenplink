@@ -66,14 +66,16 @@ direction changes with every shot position, so no fixed camera can follow it.
 | Matte / anti-glare television | Yes |
 | Glossy or semi-gloss monitor | No |
 | Glossy television, which is most sets | No |
-| Projector and screen | Not in version 1 |
+| Projector and screen | Experimental: enable "Projector mode" |
 
 The projector is the one entry there that is not about gloss. A projection screen
 is diffuse and would scatter the dot perfectly well; the obstacle is the palette.
 This app draws light grey on black, and a projector makes black by projecting
-nothing — so making it work means inverting the whole scheme, dark targets on a
-lit field, along with every brightness rule derived from the present one. That is
-a different app rather than a setting.
+nothing. **Projector mode** (checkbox next to "Sound on hit") paints the target
+screen colour-inverted, dark targets on a lit field. It is untested on real
+projector hardware, and the brightness rules and thresholds tuned for the dark
+scheme were not re-derived, so expect to re-run calibration and keep the camera
+underexposed.
 
 Besides the reflection test above, the specification will tell you: "anti-glare",
 "matte" or "3H anti-glare coating" is what you want, and "glossy", "glare type" or

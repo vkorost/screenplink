@@ -261,12 +261,46 @@ different camera, a different room. Everything here was measured on one setup,
 and the honest limit of this project is that nobody knows what the second one
 does.
 
-**For pull requests:** the full test suite ships with the release and with the
-repository, needs no camera and no screen, and runs with
-`app\scripts\run_tests.bat`. Please run it. And read
+### Pull requests: please include a video
+
+Code is cheap now. Anyone can ask a model for a feature and get back something
+that compiles, and a good deal of it even looks right. What is still expensive
+is evidence, and evidence is the only thing this project runs on. Every number
+in this README was measured, and nothing in here was believed until a laser had
+been fired at it.
+
+So the bar for merging is not that the code looks correct, and it is not that
+the suite passes. It is **a link to a short video**: the app running on real
+hardware, a real laser trainer being fired at the screen, and the thing you
+changed visibly working. Phone footage is fine. Thirty seconds is fine. Point
+the camera at the monitor, shoot it, and let me see the holes appear.
+
+That matters most for the things this repository has never been able to test
+for itself:
+
+- a projector, or any display that is not a matte monitor
+- macOS, Linux, or anything that is not Windows
+- a different camera, a different panel, a different room
+- anything touching detection, calibration, or timing
+
+The reason is not distrust. I have one rig. A change I cannot verify is a
+change I would be publishing on somebody else's word, to people who download a
+release and reasonably expect it to work. I am not able to do that, however
+good the diff reads.
+
+Two smaller asks while you are here. The full test suite ships with the release
+and with the repository, needs no camera and no screen, and runs with
+`app\scripts\run_tests.bat`, so please run it. And read
 [LESSONS-LEARNED.md](LESSONS-LEARNED.md) first, because several of the things
 that look like dead weight in this codebase are load-bearing for reasons that
 cost days to find.
+
+**And if the video is more trouble than the change is worth, that is genuinely
+fine.** Fork it and keep it yours. Apache-2.0 lets you do whatever you like
+with this, you owe me nothing, and I would honestly rather you ended up with a
+version that does exactly what you want than with a pull request that neither
+of us can stand behind. No hard feelings in either direction, and the fork is
+not a consolation prize. It is often the better answer.
 
 ## Credits, and what is actually mine
 

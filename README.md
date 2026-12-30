@@ -257,9 +257,10 @@ describing the symptom. [TROUBLESHOOTING.md](TROUBLESHOOTING.md) explains what
 each number means and what a healthy one looks like.
 
 **The most useful thing anyone can send is a second rig.** A different panel, a
-different camera, a different room. Everything here was measured on one setup,
-and the honest limit of this project is that nobody knows what the second one
-does.
+different camera, a different room. There are two displays here now, a matte
+monitor and a TV, but both of them hang off Windows machines and every number
+in this README came from the monitor. The honest limit of this project is still
+that almost nothing is known about anything else.
 
 ### Pull requests: please include a video
 
@@ -283,10 +284,12 @@ for itself:
 - a different camera, a different panel, a different room
 - anything touching detection, calibration, or timing
 
-The reason is not distrust. I have one rig. A change I cannot verify is a
-change I would be publishing on somebody else's word, to people who download a
-release and reasonably expect it to work. I am not able to do that, however
-good the diff reads.
+The reason is not distrust. I can test two setups here, both of them Windows:
+one machine driving a matte monitor, another driving a TV. A projector, a Mac
+or a Linux box I simply cannot check. A change I cannot verify is a change I
+would be publishing on somebody else's word, to people who download a release
+and reasonably expect it to work. I am not able to do that, however good the
+diff reads.
 
 Two smaller asks while you are here. The full test suite ships with the release
 and with the repository, needs no camera and no screen, and runs with
